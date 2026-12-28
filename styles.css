@@ -22,3 +22,7 @@
 
 /* The battlefield can contain any number of insects. Extra cards continue on new rows. */
 .rules-field-row{height:auto;min-height:112px;grid-auto-rows:102px;align-items:stretch}
+
+.action-row{flex-wrap:wrap}
+
+.action-row button:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.35)}

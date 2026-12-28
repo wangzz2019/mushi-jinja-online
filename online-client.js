@@ -2,6 +2,8 @@
   var $=function(s){return document.querySelector(s)}, $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
   var toast=function(m){var t=$('#toast');if(!t)return;t.textContent=m;t.classList.add('show');clearTimeout(window.__mt);window.__mt=setTimeout(function(){t.classList.remove('show')},2400)};
   var ws=null, playerId=null, state=null, catalog=[], decks=[], currentDeck=null, deckIds=[], selectedCard=null, selectedAttacker=null;
+  var turnTimer=null, turnTimerKey='', turnDeadline=0, turnTimerSentKey='';
+  var TURN_LIMIT_MS=120000;
   var STORE='mushi-jinja-decks-v1';
   function send(action,extra){if(!ws||ws.readyState!==1){toast('サーバーに接続されていません');return}var x=extra||{};x.action=action;ws.send(JSON.stringify(x))}
   function image(c){return 'mushi_cards/images/'+c.card_id+'.png'}
@@ -21,9 +23,30 @@
   function setText(sel,value){var el=$(sel);if(el)el.textContent=value}
   function avatarText(name,fallback){var value=(name||fallback||'?').trim();return value?value.slice(0,1):'?'}
   function backs(count){return Array(Math.max(0,Number(count)||0)).fill('<div class="territory-back"></div>').join('')}
+  function stopTurnTimer(){if(turnTimer){clearInterval(turnTimer);turnTimer=null}turnTimerKey='';turnDeadline=0;turnTimerSentKey='';setText('#timer','--:--')}
+  function refreshTurnTimer(s){
+    if(!s||s.status!=='playing'){stopTurnTimer();return}
+    var key=String(s.turnNumber||1)+'-'+String(s.turn);
+    var remoteDeadline=Number(s.turnDeadline||0);
+    if(turnTimerKey!==key){
+      turnTimerKey=key;
+      turnDeadline=remoteDeadline>0?remoteDeadline:Date.now()+TURN_LIMIT_MS;
+      turnTimerSentKey='';
+      if(turnTimer){clearInterval(turnTimer);turnTimer=null}
+    }
+    if(!turnTimer)turnTimer=setInterval(function(){
+      if(!state||state.status!=='playing'||String(state.turnNumber||1)+'-'+String(state.turn)!==turnTimerKey){stopTurnTimer();return}
+      var left=Math.max(0,turnDeadline-Date.now());
+      var seconds=Math.ceil(left/1000);
+      setText('#timer',String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0'));
+      if(left<=0&&state.turn===playerId&&turnTimerSentKey!==turnTimerKey){turnTimerSentKey=turnTimerKey;toast('時間切れ。ターンを終了します');send('endTurn')}
+    },250);
+    var initialLeft=Math.max(0,turnDeadline-Date.now()),initialSeconds=Math.ceil(initialLeft/1000);
+    setText('#timer',String(Math.floor(initialSeconds/60)).padStart(2,'0')+':'+String(initialSeconds%60).padStart(2,'0'));
+  }
   function render(s){
     state=s;
-    if(s.status==='waiting'){updateLobby();return}
+    if(s.status==='waiting'){stopTurnTimer();updateLobby();return}
     closeLobby();
     var me=s.you||{},op=s.opponent||{},myTurn=s.turn===playerId,first=s.firstPlayerId;
     var myRole=first==null?'':(first===me.id?'先攻':'後攻');
@@ -33,6 +56,8 @@
     var turnNo=String(s.turnNumber||1).padStart(2,'0');
     var currentName=s.turn===me.id?me.name:op.name;
     var currentRole=s.turn===first?'先攻':'後攻';
+    var phase=me.phase||(me.hasSetFeed?'main':'set');
+    var isSetPhase=phase==='set',isMainPhase=phase==='main';
     setText('#opponentName',op.name||'相手');
     setText('#opponentProfile',opRole+' · オンライン');
     setText('#opponentRole',opRole);
@@ -86,12 +111,19 @@
     if(f[0])f[0].innerHTML=(op.feed||[]).map(function(c){return cardMarkup(c)}).join('');
     if(f[1])f[1].innerHTML=(me.feed||[]).map(function(c){return cardMarkup(c)}).join('');
     setText('#energyText',(me.energy||0)+' コスト');
-    ['#feedBtn','#endTurnBtn','#attackBtn'].forEach(function(sel){var b=$(sel);if(b)b.disabled=!myTurn||s.status!=='playing'});
+    setText('#phaseLabel',isMainPhase?'メインフェーズ':'セットフェイズ');
+    refreshTurnTimer(s);
+    var mainPhaseBtn=$('#mainPhaseBtn');
+    if(mainPhaseBtn){mainPhaseBtn.disabled=!myTurn||s.status!=='playing'||!isSetPhase;mainPhaseBtn.title=isSetPhase?'エサを置かずにメインフェーズへ進みます':'メインフェーズ中'}
+    var feed=$('#feedBtn');
+    if(feed){feed.disabled=!myTurn||s.status!=='playing'||!isSetPhase;feed.title=isMainPhase?'メインフェーズではエサをセットできません':'エサをセット'}
+    var endTurn=$('#endTurnBtn');if(endTurn)endTurn.disabled=!myTurn||s.status!=='playing';
+    var attack=$('#attackBtn');if(attack)attack.disabled=!myTurn||s.status!=='playing'||!isMainPhase;
     var summon=$('#summonBtn');
-    if(summon){summon.disabled=!myTurn||s.status!=='playing';summon.title='場に出す'}
+    if(summon){summon.disabled=!myTurn||s.status!=='playing'||!isMainPhase;summon.title=isSetPhase?'先にメインフェーズへ移行してください':'場に出す'}
     if($('#battleLog'))$('#battleLog').innerHTML=(s.log||[]).map(function(x){return '<div><time>'+x.time+'</time><span>'+x.message+'</span></div>'}).join('')
   }
   function connect(){ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host);ws.onopen=function(){send('join',{name:($('#playerName')||{}).value||'蟲主'});toast('対戦サーバーに接続しました')};ws.onmessage=function(e){var m=JSON.parse(e.data);if(m.type==='welcome'){playerId=m.playerId;updateLobby()}else if(m.type==='state')render(m.state);else if(m.type==='match_started'){closeLobby();render(m.state)}else if(m.type==='error'){toast(m.message);if($('#lobbyHint'))$('#lobbyHint').textContent=m.message}};ws.onclose=function(){toast('サーバーとの接続が切れました')}}
-  $('#feedBtn')?.addEventListener('click',function(){selectedCard?send('setFeed',{cardId:selectedCard}):toast('手札からエサにするカードを選択してください')});$('#summonBtn')?.addEventListener('click',function(){selectedCard?send('summon',{cardId:selectedCard}):toast('手札から場に出すカードを選択してください')});$('#endTurnBtn')?.addEventListener('click',function(){send('endTurn')});$('#attackBtn')?.addEventListener('click',function(){selectedAttacker?send('attack',{attackerId:selectedAttacker}):toast('自分の虫を選択してください')});
+  $('#mainPhaseBtn')?.addEventListener('click',function(){send('startMain')});$('#feedBtn')?.addEventListener('click',function(){selectedCard?send('setFeed',{cardId:selectedCard}):toast('手札からエサにするカードを選択してください')});$('#summonBtn')?.addEventListener('click',function(){selectedCard?send('summon',{cardId:selectedCard}):toast('手札から場に出すカードを選択してください')});$('#endTurnBtn')?.addEventListener('click',function(){send('endTurn')});$('#attackBtn')?.addEventListener('click',function(){selectedAttacker?send('attack',{attackerId:selectedAttacker}):toast('自分の虫を選択してください')});
   lobby();loadDecks();fetch('mushi_cards/cards.json').then(function(r){return r.json()}).then(function(d){catalog=d;updateLobby()}).catch(function(){toast('カードデータを読み込めません')});connect();
 })();
