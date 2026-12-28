@@ -21,16 +21,18 @@ function pickDeck() {
   return deck.slice(0, 20);
 }
 function newPlayer(id, name) {
-  const deck = pickDeck();
-  const hand = deck.splice(0, 4);
-  return { id, name, deck, hand, field: [], feed: [], discard: [], territory: Array.from({length:6}, () => deck.pop()), energy: 0, hasSetFeed:false, attacked: [] };
+  return { id, name, deck: [], hand: [], field: [], feed: [], discard: [], territory: [], energy: 0, hasSetFeed:false, attacked: [], deckName:'', deckIds:[], ready:false };
 }
+function validDeck(ids){ return Array.isArray(ids) && ids.length===20 && ids.every(id=>typeof id==='string' && cards.has(id)); }
+function shuffled(ids){ const a=[...ids]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+function preparePlayer(p){ const deck=shuffled(p.deckIds); p.deck=deck; p.hand=p.deck.splice(0,4); p.field=[]; p.feed=[]; p.discard=[]; p.territory=Array.from({length:6},()=>p.deck.pop()); p.energy=0; p.hasSetFeed=false; p.attacked=[]; }
+
 const room = { roomId:'R-0917', clients: new Map(), players: [newPlayer(0,'プレイヤー A'),newPlayer(1,'プレイヤー B')], turn: 0, turnNumber: 1, status:'waiting', winner:null, log:[] };
 function log(message) { room.log.unshift({time:new Date().toLocaleTimeString('ja-JP',{hour12:false}),message}); room.log=room.log.slice(0,8); }
 function playerFor(ws) { for (const [id, client] of room.clients) if (client===ws) return id; return null; }
 function stateFor(viewer) {
   const me = room.players[viewer]; const other = room.players[viewer===0?1:0];
-  return { status:room.status, roomId:room.roomId, turn:room.turn, activePlayerId:room.turn, turnNumber:room.turnNumber, winner:room.winner, you: {id:me.id,name:me.name,hand:me.hand.map(publicCard),field:me.field.map(x=>({...x,card:publicCard(x.card_id)})),feed:me.feed.map(publicCard),discard:me.discard.map(publicCard),territoryCount:me.territory.length,deckCount:me.deck.length,energy:me.energy,hasSetFeed:me.hasSetFeed}, opponent:{id:other.id,name:other.name,handCount:other.hand.length,field:other.field.map(x=>({...x,card:publicCard(x.card_id)})),feed:other.feed.map(publicCard),discard:other.discard.map(publicCard),territoryCount:other.territory.length,deckCount:other.deck.length}, log:room.log };
+  return { status:room.status, roomId:room.roomId, turn:room.turn, activePlayerId:room.turn, turnNumber:room.turnNumber, winner:room.winner, lobby:{you:{deckName:me.deckName,cardCount:me.deckIds.length,ready:me.ready},opponent:{deckName:other.deckName,cardCount:other.deckIds.length,ready:other.ready}}, you: {id:me.id,name:me.name,hand:me.hand.map(publicCard),field:me.field.map(x=>({...x,card:publicCard(x.card_id)})),feed:me.feed.map(publicCard),discard:me.discard.map(publicCard),territoryCount:me.territory.length,deckCount:me.deck.length,energy:me.energy,hasSetFeed:me.hasSetFeed}, opponent:{id:other.id,name:other.name,handCount:other.hand.length,field:other.field.map(x=>({...x,card:publicCard(x.card_id)})),feed:other.feed.map(publicCard),discard:other.discard.map(publicCard),territoryCount:other.territory.length,deckCount:other.deck.length}, log:room.log };
 }
 function send(ws, type, payload={}) { if (ws.readyState===1) ws.send(JSON.stringify({type,...payload})); }
 function broadcast() { for (const [id, ws] of room.clients) send(ws,'state',{state:stateFor(id)}); }
@@ -48,7 +50,13 @@ function beginTurn(playerId){
     log(`${p.name} がターン開始にドロー`);
   }
 }
-function startIfReady(){ if(room.clients.size===2 && room.status==='waiting'){room.status='playing';room.turn=0;room.turnNumber=1;room.players.forEach(p=>{p.energy=p.feed.length;p.hasSetFeed=false;p.attacked=[]});log('対戦開始。先攻プレイヤー A の1ターン目はドローなし');broadcast();} }
+function startIfReady(){
+  if(room.clients.size===2 && room.status==='waiting' && room.players.every(p=>p.ready && validDeck(p.deckIds))){
+    room.players.forEach(preparePlayer); room.status='playing'; room.turn=0; room.turnNumber=1;
+    room.players.forEach(p=>{p.energy=p.feed.length;p.hasSetFeed=false;p.attacked=[]});
+    log(`対戦開始。${room.players[0].deckName} vs ${room.players[1].deckName}。先攻プレイヤー A の1ターン目はドローなし`); broadcast();
+  }
+}
 function onAction(ws,msg){
   const seat=playerFor(ws);
   if(msg.action==='join'){
@@ -58,6 +66,20 @@ function onAction(ws,msg){
       broadcast();
     }
     return;
+  }
+  if(msg.action==='setDeck'){
+    if(seat===null || room.status!=='waiting'){reject(ws,'デッキを変更できるタイミングではありません');return;}
+    if(!validDeck(msg.cardIds)){reject(ws,'デッキは有効なカード20枚で作成してください');return;}
+    room.players[seat].deckIds=[...msg.cardIds]; room.players[seat].deckName=(typeof msg.deckName==='string'&&msg.deckName.trim()?msg.deckName.trim().slice(0,24):'マイデッキ'); room.players[seat].ready=false;
+    log(`${room.players[seat].name} が「${room.players[seat].deckName}」を選択`); broadcast(); return;
+  }
+  if(msg.action==='ready'){
+    if(seat===null || room.status!=='waiting'){reject(ws,'準備完了にできるタイミングではありません');return;}
+    if(!validDeck(room.players[seat].deckIds)){reject(ws,'先に20枚のデッキを選択してください');return;}
+    room.players[seat].ready=true; log(`${room.players[seat].name} が準備完了`); broadcast(); startIfReady(); return;
+  }
+  if(msg.action==='unready'){
+    if(seat!==null && room.status==='waiting'){room.players[seat].ready=false;broadcast();} return;
   }
   if(msg.action==='surrender'){
     if(seat!==null){ room.winner=seat===0?1:0; room.status='finished'; log(`${room.players[seat].name} が降参`); broadcast(); }
@@ -91,5 +113,5 @@ function finishByTerritory(){room.status='finished';const a=room.players[0].terr
 
 const server=http.createServer((req,res)=>{let reqPath=decodeURIComponent(req.url.split('?')[0]);if(reqPath==='/')reqPath='/online.html';const file=path.normalize(path.join(ROOT,reqPath));if(!file.startsWith(ROOT)){res.writeHead(403);return res.end('Forbidden')}fs.readFile(file,(err,data)=>{if(err){res.writeHead(404);return res.end('Not found')}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream'});res.end(data)})});
 const wss=new WebSocketServer({server});
-wss.on('connection',ws=>{if(room.clients.size>=2){send(ws,'error',{message:'このルームは満員です'});ws.close();return}const id=room.clients.size;room.clients.set(id,ws);room.players[id].name=`プレイヤー ${id===0?'A':'B'}`;send(ws,'welcome',{playerId:id,seat:id,roomId:room.roomId});log(`${room.players[id].name} が入室`);broadcast();startIfReady();ws.on('message',raw=>{try{onAction(ws,JSON.parse(raw))}catch(e){reject(ws,'メッセージを処理できませんでした')}});ws.on('close',()=>{room.clients.delete(id);if(room.status==='playing'){room.status='finished';room.winner=id===0?1:0;log(`${room.players[id===0?1:0].name} の勝利。相手が退出しました`)}broadcast()})});
+wss.on('connection',ws=>{if(room.clients.size>=2){send(ws,'error',{message:'このルームは満員です'});ws.close();return}const id=[0,1].find(i=>!room.clients.has(i));room.clients.set(id,ws);room.players[id].name=`プレイヤー ${id===0?'A':'B'}`;send(ws,'welcome',{playerId:id,seat:id,roomId:room.roomId});log(`${room.players[id].name} が入室`);broadcast();startIfReady();ws.on('message',raw=>{try{onAction(ws,JSON.parse(raw))}catch(e){reject(ws,'メッセージを処理できませんでした')}});ws.on('close',()=>{room.clients.delete(id);room.players[id].ready=false;if(room.status==='playing'){room.status='finished';room.winner=id===0?1:0;log(`${room.players[id===0?1:0].name} の勝利。相手が退出しました`)}broadcast()})});
 server.listen(PORT,()=>console.log(`蟲神器 Online server: http://localhost:${PORT}`));
