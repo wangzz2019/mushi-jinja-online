@@ -90,6 +90,44 @@
     </div>
   </form>
 </dialog>
+<template id="lobbyTemplate">
+  <div class="lobby-overlay" id="lobbyOverlay">
+    <div class="lobby-card" role="dialog" aria-labelledby="lobbyTitle">
+      <div class="lobby-kicker">MUSHI JINJA / ONLINE</div>
+      <h2 id="lobbyTitle">デッキを選んで対戦準備</h2>
+      <p class="lobby-lead">プレイヤー名と20枚のデッキを選びます。2人とも準備ができると対戦が始まります。</p>
+      <div class="lobby-section">
+        <div class="lobby-section-head">
+          <label for="playerName">プレイヤー名</label>
+          <select id="playerSelect" aria-label="保存した名前から選択"></select>
+          <button class="remove-local" id="deletePlayerBtn" aria-label="現在の名前を削除">削除</button>
+        </div>
+        <div class="lobby-deck-row">
+          <input id="playerName" maxlength="16" autocomplete="off" placeholder="名前を入力">
+          <button class="secondary-btn" id="savePlayerBtn">名前を保存</button>
+        </div>
+      </div>
+      <div class="lobby-section">
+        <div class="lobby-section-head">
+          <label for="deckSelect">デッキ <span id="deckCount"></span></label>
+          <button id="newDeckBtn">＋ 新規作成</button>
+          <button class="remove-local" id="deleteDeckBtn" aria-label="選択中のデッキを削除">削除</button>
+        </div>
+        <div class="lobby-deck-row">
+          <select id="deckSelect"></select>
+          <button class="secondary-btn" id="editDeckBtn">デッキを編集</button>
+        </div>
+      </div>
+      <p id="localWarning" role="alert" hidden>ブラウザに保存できません。このページを閉じると変更が失われます。</p>
+      <div class="lobby-ready-state">
+        <div><span class="ready-light" id="myReadyLight"></span><b id="myReadyText">あなた：未準備</b></div>
+        <div><span class="ready-light" id="opReadyLight"></span><b id="opReadyText">相手：接続待ち</b></div>
+      </div>
+      <button class="primary-btn lobby-start" id="readyBtn">このデッキで開始準備</button>
+      <small id="lobbyHint" role="status"></small>
+    </div>
+  </div>
+</template>
 <template id="deckEditor">
   <div class="builder-overlay" id="builderOverlay">
     <div class="builder-shell" role="dialog" aria-labelledby="builderTitle">
@@ -104,7 +142,10 @@
           </label>
           <div class="selected-title"><span>選択中のデッキ</span><b id="selectedCount">0 / 20</b></div>
           <div id="selectedList" class="selected-list"></div>
-          <button class="primary-btn" id="saveDeckBtn">この内容を保存</button>
+          <div class="deck-save-actions">
+            <button class="primary-btn" id="saveDeckBtn">保存</button>
+            <button class="secondary-btn" id="saveDeckAsBtn">別名で保存</button>
+          </div>
           <small>選択中のカードを押すと1枚減ります。</small>
         </aside>
         <section class="catalog-panel" aria-label="カード一覧">
@@ -145,5 +186,6 @@
   </div>
 </template>
 <script src="deck-search.js"></script>
+<script src="lobby-storage.js"></script>
 <script src="online-client.js"></script>
 </body></html>

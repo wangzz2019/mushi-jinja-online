@@ -1,44 +1,107 @@
 (function(){
   var $=function(s){return document.querySelector(s)}, $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
   var toast=function(m){var t=$('#toast');if(!t)return;t.textContent=m;t.classList.add('show');clearTimeout(window.__mt);window.__mt=setTimeout(function(){t.classList.remove('show')},2400)};
-  var ws=null, playerId=null, state=null, catalog=[], decks=[], currentDeck=null, deckIds=[], selectedCard=null, selectedAttacker=null;
+  var ws=null, playerId=null, state=null, catalog=[], selectedCard=null, selectedAttacker=null;
   var turnTimer=null, turnDeadline=0;
-  var STORE='mushi-jinja-decks-v1';
-  const NAME_STORE='mushi-jinja-player-name-v1';
-  const normalizeName=value=>(value||'').trim().slice(0,16)||'蟲主';
-  let playerName='蟲主';
-  try { playerName=normalizeName(localStorage.getItem(NAME_STORE)); }
-  catch { /* Keep the default when browser storage is unavailable. */ }
+  let storage;
+  try { storage=window.localStorage; } catch { /* Storage may be blocked. */ }
+  const saved=LobbyStorage.create(storage);
+  let playerName=saved.lastName(),currentDeck=saved.selectedDeck();
+  // The editor has its own draft. Lobby messages may arrive while it is open.
+  let editingDeck=null,deckIds=[];
 
-  function rememberPlayerName(){
-    playerName=normalizeName($('#playerName').value);
-    try { localStorage.setItem(NAME_STORE,playerName); }
-    catch { /* The name still works for the current session. */ }
-  }
   function send(action,extra){if(!ws||ws.readyState!==1){toast('サーバーに接続されていません');return}var x=extra||{};x.action=action;ws.send(JSON.stringify(x))}
   function image(c){return 'mushi_cards/images/'+c.card_id+'.png'}
-  function normalizeDeck(ids){var counts={};return (Array.isArray(ids)?ids:[]).filter(function(id){counts[id]=(counts[id]||0)+1;return counts[id]<=2}).slice(0,20)}
-  function loadDecks(){try{decks=JSON.parse(localStorage.getItem(STORE)||'[]')}catch(e){decks=[]}decks=decks.map(function(d){return {id:d.id,name:d.name,cardIds:normalizeDeck(d.cardIds)}});currentDeck=decks[0]||null;deckIds=currentDeck?currentDeck.cardIds.slice():[]}
-  function saveLocal(){localStorage.setItem(STORE,JSON.stringify(decks))}
+  function locked(){return !!state?.lobby?.you?.ready}
+
+  function rememberPlayerName(save=false){
+    const input=$('#playerName');
+    playerName=saved.setName(input.value,save);
+    if(save){
+      input.value=playerName;
+      updateLobby();
+    }
+    $('#deletePlayerBtn').disabled=locked() || !saved.names().includes(input.value.trim());
+    $('#localWarning').hidden=saved.persistent;
+  }
+
   function lobby(){
     if($('#lobbyOverlay'))return;
-    document.body.insertAdjacentHTML('beforeend','<div class="lobby-overlay" id="lobbyOverlay"><div class="lobby-card"><div class="lobby-kicker">MUSHI JINJA / ONLINE</div><h2>デッキを選んで対戦準備</h2><p class="lobby-lead">20枚のデッキを選び、両プレイヤーが準備完了すると対戦が始まります。</p><label class="lobby-label">プレイヤー名<input id="playerName" maxlength="16"></label><div class="lobby-deck-row"><select id="deckSelect"></select><button class="secondary-btn" id="editDeckBtn">デッキを編集</button></div><div class="lobby-deck-summary" id="deckSummary"></div><div class="lobby-ready-state"><div><span class="ready-light" id="myReadyLight"></span><b id="myReadyText">あなた：未準備</b></div><div><span class="ready-light" id="opReadyLight"></span><b id="opReadyText">相手：接続待ち</b></div></div><button class="primary-btn lobby-start" id="readyBtn">このデッキで開始準備</button><small id="lobbyHint">デッキを作成するには「デッキを編集」を押してください。</small></div></div>');
+    document.body.append($('#lobbyTemplate').content.cloneNode(true));
     const input=$('#playerName');
     input.value=playerName;
-    input.oninput=rememberPlayerName;
-    $('#editDeckBtn').onclick=openBuilder;
-    $('#readyBtn').onclick=ready;
-    $('#deckSelect').onchange=function(){
-      currentDeck=decks.find(d=>d.id===this.value)||null;
-      deckIds=currentDeck?currentDeck.cardIds.slice():[];
+    input.oninput=()=>rememberPlayerName();
+    input.onkeydown=e=>{
+      if(e.key==='Enter' && !e.isComposing)$('#savePlayerBtn').click();
+    };
+    $('#savePlayerBtn').onclick=()=>{
+      if(!input.value.trim())return toast('プレイヤー名を入力してください');
+      rememberPlayerName(true);
+      if(saved.persistent)toast('「'+playerName+'」を保存しました');
+    };
+    $('#playerSelect').onchange=function(){
+      if(!this.value)return;
+      input.value=this.value;
+      this.value='';
+      rememberPlayerName();
+    };
+    $('#deletePlayerBtn').onclick=()=>{
+      const name=input.value.trim();
+      if(!window.confirm('保存した名前「'+name+'」を削除しますか？ デッキは残ります。'))return;
+      input.value=playerName=saved.deleteName(name);
       updateLobby();
     };
+    $('#deckSelect').onchange=function(){
+      currentDeck=saved.decks().find(d=>d.id===this.value)||null;
+      saved.selectDeck(currentDeck?.id);
+      updateLobby();
+    };
+    $('#newDeckBtn').onclick=()=>openBuilder(null);
+    $('#editDeckBtn').onclick=()=>openBuilder(currentDeck);
+    $('#deleteDeckBtn').onclick=()=>{
+      if(!currentDeck || !window.confirm('デッキ「'+currentDeck.name+'」を削除しますか？ この操作は元に戻せません。'))return;
+      currentDeck=saved.deleteDeck(currentDeck.id);
+      updateLobby();
+    };
+    $('#readyBtn').onclick=ready;
   }
-  function updateLobby(){if(state&&state.status!=='waiting')return;lobby();var s=$('#deckSelect');s.replaceChildren(...decks.map(d=>new Option(d.name+'（'+d.cardIds.length+'/20）',d.id)));
-    if(!decks.length)s.add(new Option('デッキなし',''));
-    const locked=state?.lobby?.you?.ready || false;
-    ['#playerName','#editDeckBtn','#deckSelect'].forEach(sel=>$(sel).disabled=locked);
-    if(currentDeck)s.value=currentDeck.id;$('#deckSummary').textContent=currentDeck?currentDeck.name+' · '+deckIds.length+' / 20 枚':'保存されたデッキがありません';var ok=deckIds.length===20;$('#readyBtn').disabled=!ok||state&&state.lobby&&state.lobby.you.ready;if(state&&state.lobby){var me=state.lobby.you,op=state.lobby.opponent;$('#myReadyText').textContent='あなた：'+(me.ready?'準備完了':'未準備')+'（'+me.cardCount+'/20）';$('#opReadyText').textContent=op.ready?'相手：準備完了（'+op.cardCount+'/20）':'相手：接続待ち / 未準備';$('#myReadyLight').classList.toggle('ready',me.ready);$('#opReadyLight').classList.toggle('ready',op.ready);$('#lobbyHint').textContent=me.ready?'相手の準備完了を待っています。':'20枚のデッキを選んで準備完了を押してください。'}}
+  function updateLobby(){
+    if(state && state.status!=='waiting')return;
+    lobby();
+    const names=saved.names(), decks=saved.decks();
+    const me=state?.lobby?.you,op=state?.lobby?.opponent,prepared=locked();
+    if(!prepared)currentDeck=decks.find(d=>d.id===currentDeck?.id)||saved.selectedDeck();
+    const selector=$('#playerSelect');
+    selector.replaceChildren(new Option('保存した名前（'+names.length+'）',''),...names.map(name=>new Option(name,name)));
+    selector.disabled=prepared || !names.length;
+    $('#deletePlayerBtn').disabled=prepared || !names.includes($('#playerName').value.trim());
+    for(const id of ['#playerName','#savePlayerBtn','#newDeckBtn'])$(id).disabled=prepared;
+
+    const list=$('#deckSelect');
+    list.replaceChildren(...decks.map(d=>new Option(d.name+'（'+d.cardIds.length+'/20）',d.id)));
+    if(!decks.length)list.add(new Option('デッキなし',''));
+    if(currentDeck)list.value=currentDeck.id;
+    setText('#deckCount','（'+decks.length+'）');
+    list.disabled=prepared || !decks.length;
+    $('#editDeckBtn').disabled=$('#deleteDeckBtn').disabled=prepared || !currentDeck;
+    $('#readyBtn').disabled=prepared || currentDeck?.cardIds.length!==20;
+    $('#localWarning').hidden=saved.persistent;
+    setText('#myReadyText','あなた：'+(prepared?'準備完了（'+me.cardCount+'/20）':'未準備'));
+    setText('#opReadyText',op?.ready?'相手：準備完了（'+op.cardCount+'/20）':'相手：接続待ち / 未準備');
+    $('#myReadyLight').classList.toggle('ready',prepared);
+    $('#opReadyLight').classList.toggle('ready',!!op?.ready);
+    setText('#lobbyHint',prepared?'相手の準備完了を待っています。':
+      !currentDeck?'「＋ 新規作成」で最初のデッキを作りましょう。':
+      currentDeck.cardIds.length!==20?'デッキを編集して20枚にしてください。':'対戦に使う名前とデッキを確認してください。');
+  }
+
+  // Another tab may be preparing a separate player on the same computer.
+  // Share saved options without switching this tab's current player or deck.
+  window.addEventListener('storage',event=>{
+    if(event.key && !['mushi-jinja-decks-v1','mushi-jinja-player-names-v1'].includes(event.key))return;
+    if(state?.status!=='waiting'||locked())return;
+    updateLobby();
+  });
   let deckIndex=null;
   const stats=[['cost','コスト'],['hp','体力'],['attack','攻撃力']];
 
@@ -108,16 +171,16 @@
     return filters;
   }
 
-  function openBuilder(){
+  function openBuilder(deck){
+    if(locked())return;
+    editingDeck=deck;
+    deckIds=deck?deck.cardIds.slice():[];
     if(!$('#builderOverlay')){
       document.body.append($('#deckEditor').content.cloneNode(true));
       initFilters();
-      $('#closeBuilder').onclick=()=>{
-        deckIds=currentDeck?currentDeck.cardIds.slice():[];
-        $('#builderOverlay').classList.remove('show');
-        updateLobby();
-      };
-      $('#saveDeckBtn').onclick=saveDeck;
+      $('#closeBuilder').onclick=closeBuilder;
+      $('#saveDeckBtn').onclick=()=>saveDeck(false);
+      $('#saveDeckAsBtn').onclick=()=>saveDeck(true);
       $('#catalogGrid').onclick=e=>{
         const button=e.target.closest('[data-add]');
         if(!button)return;
@@ -136,7 +199,11 @@
       };
     }
     $('#builderOverlay').classList.add('show');
-    $('#deckNameInput').value=currentDeck?currentDeck.name:'';
+    $('#lobbyOverlay').inert=true;
+    setText('#builderTitle',deck?'デッキを編集':'デッキを新規作成');
+    $('#deckNameInput').value=deck?deck.name:'';
+    setText('#saveDeckBtn',deck?'上書き保存':'保存');
+    $('#saveDeckAsBtn').hidden=!deck;
     renderBuilder();
   }
 
@@ -189,12 +256,31 @@
     grid.scrollTop=0;
     renderSelection();
   }
-  function saveDeck(){var name=(($('#deckNameInput')||{}).value||'').trim()||'マイデッキ';if(deckIds.length!==20)return toast('デッキは20枚にしてください');if(deckIds.some(function(id,i){return deckIds.indexOf(id)!==i&&deckIds.slice(0,i+1).filter(function(x){return x===id}).length>2}))return toast('同じカードは1デッキに2枚までです');var d={id:currentDeck?currentDeck.id:'deck-'+Date.now(),name:name,cardIds:deckIds.slice()};var i=decks.findIndex(function(x){return x.id===d.id});if(i>=0)decks[i]=d;else decks.push(d);currentDeck=d;saveLocal();$('#builderOverlay').classList.remove('show');updateLobby();toast('「'+name+'」を保存しました')}
+  function saveDeck(asCopy){
+    try{
+      currentDeck=saved.saveDeck($('#deckNameInput').value,deckIds,editingDeck,asCopy);
+    }catch(error){
+      toast(error.message);
+      return;
+    }
+    closeBuilder();
+    if(saved.persistent)toast('「'+currentDeck.name+'」を保存しました');
+  }
+
+  function closeBuilder(){
+    editingDeck=null;
+    deckIds=[];
+    $('#builderOverlay').classList.remove('show');
+    $('#lobbyOverlay').inert=false;
+    updateLobby();
+  }
+
   function ready(){
-    if(!currentDeck||deckIds.length!==20){toast('20枚のデッキを先に保存してください');openBuilder();return}
-    rememberPlayerName();
-    $('#playerName').value=playerName;
-    send('ready',{cardIds:deckIds,deckName:currentDeck.name,name:playerName});
+    if(locked())return;
+    if(currentDeck?.cardIds.length!==20)return openBuilder(currentDeck);
+    saved.selectDeck(currentDeck.id);
+    rememberPlayerName(true);
+    send('ready',{cardIds:currentDeck.cardIds,deckName:currentDeck.name,name:playerName});
   }
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
   // completely when the match starts so a stale modal cannot cover the board.
@@ -561,7 +647,7 @@
       toast('サーバーとの接続が切れました');
     };
   }
-  lobby();loadDecks();updateLobby();
+  updateLobby();
   fetch('mushi_cards/cards.json').then(r=>r.json()).then(d=>{
     catalog=d;deckIndex=DeckSearch.buildIndex(d);updateLobby();
     if($('#builderOverlay.show'))renderBuilder();
