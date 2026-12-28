@@ -39,8 +39,156 @@
     const locked=state?.lobby?.you?.ready || false;
     ['#playerName','#editDeckBtn','#deckSelect'].forEach(sel=>$(sel).disabled=locked);
     if(currentDeck)s.value=currentDeck.id;$('#deckSummary').textContent=currentDeck?currentDeck.name+' · '+deckIds.length+' / 20 枚':'保存されたデッキがありません';var ok=deckIds.length===20;$('#readyBtn').disabled=!ok||state&&state.lobby&&state.lobby.you.ready;if(state&&state.lobby){var me=state.lobby.you,op=state.lobby.opponent;$('#myReadyText').textContent='あなた：'+(me.ready?'準備完了':'未準備')+'（'+me.cardCount+'/20）';$('#opReadyText').textContent=op.ready?'相手：準備完了（'+op.cardCount+'/20）':'相手：接続待ち / 未準備';$('#myReadyLight').classList.toggle('ready',me.ready);$('#opReadyLight').classList.toggle('ready',op.ready);$('#lobbyHint').textContent=me.ready?'相手の準備完了を待っています。':'20枚のデッキを選んで準備完了を押してください。'}}
-  function openBuilder(){if(!$('#builderOverlay')){document.body.insertAdjacentHTML('beforeend','<div class="builder-overlay" id="builderOverlay"><div class="builder-shell"><div class="builder-head"><div><span class="eyebrow">DECK BUILDER / LOCAL</span><h2>デッキを組む</h2></div><button class="round-btn" id="closeBuilder">×</button></div><div class="builder-toolbar"><input id="deckNameInput" placeholder="デッキ名" maxlength="24"><input id="cardSearch" placeholder="カード名・技名・効果で検索"><select id="cardTypeFilter"><option value="all">すべて</option><option value="虫">虫カード</option><option value="術">術カード</option><option value="強化">強化カード</option></select></div><div class="builder-body"><aside class="selected-deck"><div class="selected-title"><span>選択中のデッキ</span><b id="selectedCount">0 / 20</b></div><div id="selectedList" class="selected-list"></div><button class="primary-btn" id="saveDeckBtn">この内容を保存</button><small>カードをクリックで追加。選択済みカードをクリックすると1枚減ります。</small></aside><section class="catalog-panel"><div class="catalog-head"><span id="catalogCount">全カード</span><span>クリックで追加</span></div><div id="catalogGrid" class="catalog-grid"></div></section></div></div></div>');$('#closeBuilder').onclick=function(){deckIds=currentDeck?currentDeck.cardIds.slice():[];$('#builderOverlay').classList.remove('show');updateLobby()};$('#saveDeckBtn').onclick=saveDeck;$('#cardSearch').oninput=renderBuilder;$('#cardTypeFilter').onchange=renderBuilder}$('#builderOverlay').classList.add('show');$('#deckNameInput').value=currentDeck?currentDeck.name:'';renderBuilder()}
-  function renderBuilder(){var q=(($('#cardSearch')||{}).value||'').toLowerCase(),ty=(($('#cardTypeFilter')||{}).value||'all'),counts={};deckIds.forEach(function(id){counts[id]=(counts[id]||0)+1});var list=catalog.filter(function(c){return (ty==='all'||category(c)===ty)&&(!q||[c.name,c.name_ruby,c.skill1_name,c.skill1_text,c.skill2_name,c.skill2_text,c.spell_text,c.description].join(' ').toLowerCase().indexOf(q)>=0)});$('#selectedCount').textContent=deckIds.length+' / 20';$('#selectedList').innerHTML=Object.keys(counts).map(function(id){var c=catalog.find(function(x){return x.card_id===id});return c?'<button class="selected-card" data-remove="'+id+'"><span>'+c.name+'</span><b>×'+counts[id]+'</b></button>':''}).join('')||'<p class="empty-selection">まだカードがありません</p>';$('#catalogCount').textContent=list.length+' / '+catalog.length+' 枚';$('#catalogGrid').innerHTML=list.map(function(c){return '<button class="catalog-card '+(counts[c.card_id]?'in-deck':'')+'" data-add="'+c.card_id+'" title="'+escapeText(cardSummary(c))+'"><img loading="lazy" src="'+image(c)+'" alt="'+c.name+'" onerror="this.onerror=null;this.src=\'https://bsymntn.com/img/card/'+c.card_id+'.png\'"><span>'+c.name+'</span>'+(counts[c.card_id]?'<b>×'+counts[c.card_id]+'</b>':'')+'</button>'}).join('');$$('[data-add]').forEach(function(el){el.onclick=function(){if(deckIds.length>=20)return toast('デッキは20枚までです');if(deckIds.filter(function(id){return id===el.dataset.add}).length>=2)return toast('同じカードは1デッキに2枚までです');deckIds.push(el.dataset.add);renderBuilder()}});$$('[data-remove]').forEach(function(el){el.onclick=function(){var i=deckIds.lastIndexOf(el.dataset.remove);if(i>=0)deckIds.splice(i,1);renderBuilder()}})}
+  let deckIndex=null;
+  const stats=[['cost','コスト'],['hp','体力'],['attack','攻撃力']];
+
+  function showFilters(show){
+    $('#toggleFilters').setAttribute('aria-expanded',String(show));
+    $('#extraFilters').hidden=!show;
+  }
+
+  function initFilters(){
+    $('#statFilters').innerHTML=stats.map(([key,label])=>`
+      <div class="stat-filter" ${key==='cost'?'':'data-insect'}>
+        <label for="${key}Filter">${label}</label>
+        <div class="stat-controls">
+          <select id="${key}Filter" name="${key}"><option value="">すべて</option></select>
+          <span hidden>〜</span>
+          <select name="${key}Max" aria-label="${label}の上限" hidden><option value="">上限なし</option></select>
+          <select name="${key}Mode" aria-label="${label}の条件">
+            <option value="eq">一致</option><option value="min">以上</option>
+            <option value="max">以下</option><option value="range">範囲</option>
+          </select>
+        </div>
+      </div>`).join('');
+    const form=$('#deckFilters');
+    form.onsubmit=e=>e.preventDefault();
+    form.oninput=e=>{if(e.target.tagName==='INPUT')renderBuilder()};
+    form.onchange=e=>{if(e.target.tagName==='SELECT')renderBuilder()};
+    $('#toggleFilters').onclick=()=>showFilters($('#extraFilters').hidden);
+    $('#clearFilters').onclick=()=>{form.reset();renderBuilder()};
+    showFilters(!matchMedia('(max-width:700px), (max-height:620px)').matches);
+  }
+
+  function populateFilters(){
+    const form=$('#deckFilters');
+    if(!deckIndex || form.dataset.loaded)return;
+    form.dataset.loaded='true';
+    const fill=(key,options)=>{
+      const select=form.elements.namedItem(key);
+      for(const option of options)select.add(new Option(option,option));
+    };
+    fill('rarity',deckIndex.rarities);
+    fill('pack',deckIndex.packs);
+    $('#familyList').replaceChildren(...deckIndex.families.map(f=>new Option(f,f)));
+    for(const [key] of stats){
+      fill(key,deckIndex[key]);
+      fill(key+'Max',deckIndex[key]);
+    }
+  }
+
+  function filterValues(){
+    const form=$('#deckFilters');
+    const insects=['all','虫'].includes($('#cardTypeFilter').value);
+    for(const el of form.querySelectorAll('[data-insect] :is(input,select)')){
+      el.disabled=!insects;
+      if(!insects)el.value=el.name.endsWith('Mode')?'eq':'';
+    }
+    for(const [key] of stats){
+      const range=form.elements.namedItem(key+'Mode').value==='range';
+      const start=form.elements.namedItem(key),end=form.elements.namedItem(key+'Max');
+      start.options[0].textContent=range?'下限なし':'すべて';
+      end.hidden=end.previousElementSibling.hidden=!range;
+      end.disabled=!range || start.disabled;
+    }
+    const filters=Object.fromEntries(new FormData(form));
+    const active=['color','family','rarity','pack'].filter(k=>filters[k]?.trim()).length+
+      stats.filter(([k])=>filters[k] || filters[k+'Max']).length;
+    setText('#filterCount',active?' ('+active+')':'');
+    return filters;
+  }
+
+  function openBuilder(){
+    if(!$('#builderOverlay')){
+      document.body.append($('#deckEditor').content.cloneNode(true));
+      initFilters();
+      $('#closeBuilder').onclick=()=>{
+        deckIds=currentDeck?currentDeck.cardIds.slice():[];
+        $('#builderOverlay').classList.remove('show');
+        updateLobby();
+      };
+      $('#saveDeckBtn').onclick=saveDeck;
+      $('#catalogGrid').onclick=e=>{
+        const button=e.target.closest('[data-add]');
+        if(!button)return;
+        const id=button.dataset.add;
+        if(deckIds.length>=20)return toast('デッキは20枚までです');
+        if(deckIds.filter(cardId=>cardId===id).length>=2)return toast('同じカードは1デッキに2枚までです');
+        deckIds.push(id);
+        renderSelection();
+      };
+      $('#selectedList').onclick=e=>{
+        const button=e.target.closest('[data-remove]');
+        if(!button)return;
+        const i=deckIds.lastIndexOf(button.dataset.remove);
+        if(i>=0)deckIds.splice(i,1);
+        renderSelection();
+      };
+    }
+    $('#builderOverlay').classList.add('show');
+    $('#deckNameInput').value=currentDeck?currentDeck.name:'';
+    renderBuilder();
+  }
+
+  // Adding a card should not reload the card images or reset the scroll position.
+  function renderSelection(){
+    const counts=new Map();
+    for(const id of deckIds)counts.set(id,(counts.get(id)||0)+1);
+    setText('#selectedCount',deckIds.length+' / 20');
+    $('#selectedList').innerHTML=Array.from(counts,([id,n])=>{
+      const c=catalog.find(c=>c.card_id===id);
+      return c?'<button class="selected-card" data-remove="'+escapeText(id)+'"><span>'+
+        escapeText(c.name)+'</span><b>×'+n+'</b></button>':'';
+    }).join('') || '<p class="empty-selection">まだカードがありません</p>';
+    for(const button of $$('#catalogGrid [data-add]')){
+      const n=counts.get(button.dataset.add)||0;
+      button.classList.toggle('in-deck',n>0);
+      const badge=button.querySelector('b');
+      badge.hidden=!n;
+      badge.textContent=n?'×'+n:'';
+    }
+  }
+
+  function catalogItem({card:c,type,family,rarities,attacks}){
+    const label=type==='虫'?(c.color==='無'?'無色':c.color):type;
+    const line=[label,'コスト '+c.cost,...rarities].join(' ・ ');
+    const values=type==='虫'?'体 '+c.hp+'　攻 '+(attacks.join('/')||'—'):'';
+    const summary=[cardSummary(c),family,values,rarities.join(' / ')].filter(Boolean).join('\n');
+    return '<button class="catalog-card" data-add="'+escapeText(c.card_id)+'" title="'+escapeText(summary)+'">'+
+      '<img loading="lazy" src="'+escapeText(image(c))+'" alt="" onerror="this.onerror=null;this.src=\'https://bsymntn.com/img/card/'+escapeText(c.card_id)+'.png\'">'+
+      '<span>'+escapeText(c.name)+'</span><small>'+escapeText(line)+'</small>'+
+      (values?'<small>'+escapeText(values)+'</small>':'')+
+      (family?'<small class="card-family">'+escapeText(family)+'</small>':'')+
+      '<b hidden></b></button>';
+  }
+
+  function renderBuilder(){
+    populateFilters();
+    const filters=filterValues();
+    const list=deckIndex?DeckSearch.search(deckIndex,filters):[];
+    const invalid=stats.find(([k])=>filters[k] && filters[k+'Max'] && Number(filters[k])>Number(filters[k+'Max']));
+    let hint='カードを押して追加';
+    if(filters.type==='術' || filters.type==='強化')hint='色・所属科・体力・攻撃力は虫カードのみ';
+    else if(filters.attack || filters.attackMax)hint='攻撃力はどちらかの技が一致すれば表示';
+    setText('#filterHint',hint);
+    setText('#catalogCount',deckIndex?list.length+' / '+catalog.length+' 枚':'読み込み中…');
+    const grid=$('#catalogGrid');
+    const empty=invalid?invalid[1]+'の下限を上限以下にしてください。':
+      '該当するカードがありません。検索条件を変更してください。';
+    grid.innerHTML=list.length?list.map(catalogItem).join(''):deckIndex?'<p class="no-cards">'+empty+'</p>':'';
+    grid.scrollTop=0;
+    renderSelection();
+  }
   function saveDeck(){var name=(($('#deckNameInput')||{}).value||'').trim()||'マイデッキ';if(deckIds.length!==20)return toast('デッキは20枚にしてください');if(deckIds.some(function(id,i){return deckIds.indexOf(id)!==i&&deckIds.slice(0,i+1).filter(function(x){return x===id}).length>2}))return toast('同じカードは1デッキに2枚までです');var d={id:currentDeck?currentDeck.id:'deck-'+Date.now(),name:name,cardIds:deckIds.slice()};var i=decks.findIndex(function(x){return x.id===d.id});if(i>=0)decks[i]=d;else decks.push(d);currentDeck=d;saveLocal();$('#builderOverlay').classList.remove('show');updateLobby();toast('「'+name+'」を保存しました')}
   function ready(){
     if(!currentDeck||deckIds.length!==20){toast('20枚のデッキを先に保存してください');openBuilder();return}
@@ -61,7 +209,7 @@
     const chars={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
     return String(value??'').replace(/[&<>"']/g, ch=>chars[ch]);
   }
-  function category(c){return c.card_type==='虫'?'虫':c.color==='強化'?'強化':'術'}
+  function category(c){return DeckSearch.typeOf(c)}
   function cardSummary(c){
     return [c.name, category(c)+' ・ コスト '+c.cost, c.spell_text, ...[1,2].map(i=>{
       const prefix='skill'+i+'_';
@@ -415,7 +563,7 @@
   }
   lobby();loadDecks();updateLobby();
   fetch('mushi_cards/cards.json').then(r=>r.json()).then(d=>{
-    catalog=d;updateLobby();
+    catalog=d;deckIndex=DeckSearch.buildIndex(d);updateLobby();
     if($('#builderOverlay.show'))renderBuilder();
   }).catch(()=>toast('カードデータを読み込めません'));
   connect();

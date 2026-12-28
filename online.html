@@ -90,5 +90,60 @@
     </div>
   </form>
 </dialog>
+<template id="deckEditor">
+  <div class="builder-overlay" id="builderOverlay">
+    <div class="builder-shell" role="dialog" aria-labelledby="builderTitle">
+      <div class="builder-head">
+        <div><span class="eyebrow">DECK BUILDER / LOCAL</span><h2 id="builderTitle">デッキを組む</h2></div>
+        <button class="round-btn" id="closeBuilder" aria-label="デッキ編集を閉じる">×</button>
+      </div>
+      <div class="builder-body">
+        <aside class="selected-deck">
+          <label class="deck-name-label">デッキ名
+            <input id="deckNameInput" placeholder="デッキ名を入力" maxlength="24">
+          </label>
+          <div class="selected-title"><span>選択中のデッキ</span><b id="selectedCount">0 / 20</b></div>
+          <div id="selectedList" class="selected-list"></div>
+          <button class="primary-btn" id="saveDeckBtn">この内容を保存</button>
+          <small>選択中のカードを押すと1枚減ります。</small>
+        </aside>
+        <section class="catalog-panel" aria-label="カード一覧">
+          <form id="deckFilters" role="search" aria-label="カード検索">
+            <div class="search-bar">
+              <input type="search" id="cardSearch" name="query" aria-label="キーワード" placeholder="カード名・技名・効果などで検索">
+              <select id="cardTypeFilter" name="type" aria-label="カードの種類">
+                <option value="all">すべての種類</option>
+                <option value="虫">虫カード</option>
+                <option value="術">術カード</option>
+                <option value="強化">強化カード</option>
+              </select>
+              <button type="button" id="toggleFilters" class="secondary-btn" aria-expanded="true" aria-controls="extraFilters">絞り込み<span id="filterCount"></span></button>
+              <button type="button" id="clearFilters">条件クリア</button>
+            </div>
+            <div id="extraFilters">
+              <div class="category-filters">
+                <label data-insect>色
+                  <select id="colorFilter" name="color">
+                    <option value="">すべて</option><option>赤</option><option>緑</option><option>青</option><option value="無">無色</option>
+                  </select>
+                </label>
+                <label>レア度<select id="rarityFilter" name="rarity"><option value="">すべて</option></select></label>
+                <label data-insect>所属科
+                  <input type="search" id="familyFilter" name="family" list="familyList" autocomplete="off" placeholder="科名を入力・選択">
+                  <datalist id="familyList"></datalist>
+                </label>
+                <label>収録パック<select id="packFilter" name="pack"><option value="">すべて</option></select></label>
+              </div>
+              <div id="statFilters"></div>
+            </div>
+          </form>
+          <div class="catalog-head"><b id="catalogCount" role="status">読み込み中…</b><span id="filterHint">カードを押して追加</span></div>
+          <div id="catalogGrid" class="catalog-grid"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</template>
+<script src="deck-search.js"></script>
 <script src="online-client.js"></script>
 </body></html>
