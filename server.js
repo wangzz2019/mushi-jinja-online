@@ -23,7 +23,7 @@ function pickDeck() {
 function newPlayer(id, name) {
   return { id, name, deck: [], hand: [], field: [], feed: [], discard: [], territory: [], energy: 0, hasSetFeed:false, attacked: [], deckName:'', deckIds:[], ready:false };
 }
-function validDeck(ids){ return Array.isArray(ids) && ids.length===20 && ids.every(id=>typeof id==='string' && cards.has(id)); }
+function validDeck(ids){ if(!Array.isArray(ids) || ids.length!==20 || !ids.every(id=>typeof id==='string' && cards.has(id))) return false; const counts=new Map(); for(const id of ids){ const n=(counts.get(id)||0)+1; if(n>2) return false; counts.set(id,n); } return true; }
 function shuffled(ids){ const a=[...ids]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
 function preparePlayer(p){ const deck=shuffled(p.deckIds); p.deck=deck; p.hand=p.deck.splice(0,4); p.field=[]; p.feed=[]; p.discard=[]; p.territory=Array.from({length:6},()=>p.deck.pop()); p.energy=0; p.hasSetFeed=false; p.attacked=[]; }
 
@@ -69,7 +69,7 @@ function onAction(ws,msg){
   }
   if(msg.action==='setDeck'){
     if(seat===null || room.status!=='waiting'){reject(ws,'デッキを変更できるタイミングではありません');return;}
-    if(!validDeck(msg.cardIds)){reject(ws,'デッキは有効なカード20枚で作成してください');return;}
+    if(!validDeck(msg.cardIds)){reject(ws,'デッキは有効なカード20枚で、同じカードは2枚までです');return;}
     room.players[seat].deckIds=[...msg.cardIds]; room.players[seat].deckName=(typeof msg.deckName==='string'&&msg.deckName.trim()?msg.deckName.trim().slice(0,24):'マイデッキ'); room.players[seat].ready=false;
     log(`${room.players[seat].name} が「${room.players[seat].deckName}」を選択`); broadcast(); return;
   }

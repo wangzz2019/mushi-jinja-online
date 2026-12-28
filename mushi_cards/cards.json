@@ -13973,5 +13973,30 @@
     "image_url": "https://bsymntn.com/img/card/9264FBE132174EF384AA5BA93EDD8824.png",
     "image_path": "mushi_cards/images/9264FBE132174EF384AA5BA93EDD8824.png",
     "source_url": "https://bsymntn.com/card/9264FBE132174EF384AA5BA93EDD8824"
+  },
+  {
+    "card_id": "3F88DEEFD3594C8BB0E68A02302A4736",
+    "card_no": "MUSHI1 123/130",
+    "card_no_all": 123,
+    "name": "蜉蝣の閃き",
+    "name_ruby": "カゲロウノヒラメキ",
+    "card_type": "術",
+    "color": "術",
+    "cost": 1,
+    "hp": null,
+    "skill1_name": null,
+    "skill1_damage": null,
+    "skill1_text": null,
+    "skill2_name": null,
+    "skill2_damage": null,
+    "skill2_text": null,
+    "spell_name": "蜉蝣の閃き",
+    "spell_text": "自分のエサ場にある、虫を1つ選び場に出す。ターン終了時にそれを破壊する。",
+    "description": null,
+    "illustrator": "Minamoto・I・I",
+    "records_json": "[{\"pack_name\": \"蟲神器　ブースターパック\", \"rarity\": \"R\", \"record_date\": \"2022-11-07\"}]",
+    "image_url": "https://bsymntn.com/img/card/3F88DEEFD3594C8BB0E68A02302A4736.png",
+    "image_path": "mushi_cards/images/3F88DEEFD3594C8BB0E68A02302A4736.png",
+    "source_url": "https://bsymntn.com/card/3F88DEEFD3594C8BB0E68A02302A4736"
   }
 ]
