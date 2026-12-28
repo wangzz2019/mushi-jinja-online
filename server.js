@@ -51,11 +51,14 @@ function beginTurn(playerId){
   }
 }
 function startIfReady(){
-  if(room.clients.size===2 && room.status==='waiting' && room.players.every(p=>p.ready && validDeck(p.deckIds))){
-    room.players.forEach(preparePlayer); room.status='playing'; room.turn=0; room.turnNumber=1;
-    room.players.forEach(p=>{p.energy=p.feed.length;p.hasSetFeed=false;p.attacked=[]});
-    log(`対戦開始。${room.players[0].deckName} vs ${room.players[1].deckName}。先攻プレイヤー A の1ターン目はドローなし`); broadcast();
-  }
+  const allReady=room.players.every(p=>p.ready);
+  const canStart=room.clients.size===2 && room.status==='waiting' && allReady;
+  console.log(`[match] clients=${room.clients.size} ready=${room.players.map(p=>p.ready).join(',')} decks=${room.players.map(p=>p.deckIds.length).join(',')} canStart=${canStart}`);
+  if(!canStart) return false;
+  room.players.forEach(preparePlayer); room.status='playing'; room.turn=0; room.turnNumber=1;
+  room.players.forEach(p=>{p.energy=p.feed.length;p.hasSetFeed=false;p.attacked=[]});
+  log(`対戦開始。${room.players[0].deckName} vs ${room.players[1].deckName}。先攻プレイヤー A の1ターン目はドローなし`); broadcast();
+  return true;
 }
 function onAction(ws,msg){
   const seat=playerFor(ws);
@@ -76,7 +79,7 @@ function onAction(ws,msg){
   if(msg.action==='ready'){
     if(seat===null || room.status!=='waiting'){reject(ws,'準備完了にできるタイミングではありません');return;}
     if(!validDeck(room.players[seat].deckIds)){reject(ws,'先に20枚のデッキを選択してください');return;}
-    room.players[seat].ready=true; log(`${room.players[seat].name} が準備完了`); broadcast(); startIfReady(); return;
+    room.players[seat].ready=true; log(`${room.players[seat].name} が準備完了`); if(!startIfReady()) broadcast(); return;
   }
   if(msg.action==='unready'){
     if(seat!==null && room.status==='waiting'){room.players[seat].ready=false;broadcast();} return;
