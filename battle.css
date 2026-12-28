@@ -1,0 +1,144 @@
+/* Online board, with independent, fully visible units and equipment. */
+.online { font-family:'DM Mono', 'Yu Gothic UI', Meiryo, sans-serif; }
+.online [hidden] {display:none!important}
+.online button {font-family:inherit}
+.online button:disabled {cursor:not-allowed}
+.online button:focus-visible,.online select:focus-visible {outline:3px solid #cb842d;outline-offset:2px}
+.online .topbar {height:64px}
+.online .board-area {padding:18px 22px}
+.online .board-head {margin-bottom:12px}
+.online .board-tools {align-items:center}
+.online .side-panel {min-height:calc(100vh - 64px);padding:19px}
+.online .battle-layout {grid-template-columns:228px minmax(0,1fr) 248px}
+.online .rules-board {min-height:0}
+.online .rules-grid {grid-template-columns:86px minmax(92px,1fr) minmax(230px,2.3fr) minmax(88px,.85fr)}
+.online .rules-zone-title {gap:4px}
+.online .rules-zone-title span,.online .rules-divider span {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.online .rules-zone-title b,.online .rules-divider b {white-space:nowrap}
+.online .rules-divider span {max-width:39%}
+.online .rules-field-row {grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:auto;align-items:center;min-height:116px}
+.online .rules-empty {height:92px}
+.online .feed-cards {display:grid;gap:4px;grid-template-columns:repeat(auto-fit,minmax(32px,1fr));height:auto;min-height:116px}
+.online .territory-cards {height:auto;min-height:116px}
+.online .feed-piece {width:100%;max-width:55px;margin:auto}
+.online .feed-piece .territory-back {display:block}
+.online .battle-piece {min-width:0;display:block;position:relative;border:0;padding:0;background:transparent;cursor:pointer;border-radius:5px;transition:transform .15s}
+.online .battle-piece:hover {transform:translateY(-3px)}
+.online .battle-piece.chosen {outline:3px solid #ebb753;outline-offset:2px}
+.online .face {display:block;width:100%;aspect-ratio:300/422;object-fit:contain;border-radius:4px}
+.online .text-face {display:grid;place-items:center;background:var(--paper);color:var(--ink);font-size:10px;overflow-wrap:anywhere;padding:3px}
+.online .field-card {width:100%;max-width:78px;margin:auto}
+.online .field-card .unit-id {position:absolute;top:0;right:0;border-radius:0 4px;background:#102d2c;color:#fff;font:10px monospace;padding:2px 3px}
+.online .field-info {display:block;font-size:10px;line-height:1.6;color:#d2e2d8;white-space:nowrap}
+.online .ready-unit .field-info {color:#ffdc8a}
+.online .hand-area {padding-top:20px}
+.online .hand-head {gap:12px;margin-bottom:10px}
+.online .hand-head h2 {white-space:nowrap}
+.online #handCount {font:12px 'DM Mono',monospace;color:var(--muted)}
+.online .hint {font-size:11px;text-align:right;color:#536461}
+.online .hand {display:flex;gap:12px;overflow-x:auto;padding:7px 6px}
+.online .hand-card {flex:0 0 clamp(82px,8vw,116px);height:auto;background:#fffaf2;box-shadow:1px 2px 4px #34220622}
+.online .hand-card span {color:var(--ink);font-size:11px;line-height:1.8}
+.online .action-row {margin:10px 0;gap:7px;justify-content:center}
+.online .action-row button {padding:11px 14px;font-size:12px;white-space:nowrap}
+.online .action-row button:disabled {background:#dcdcd6;color:#73796f;box-shadow:none;border-color:#cccac3;opacity:.88}
+.online .player-self {border:0;margin:0;padding:0 0 14px;border-bottom:1px solid var(--line)}
+.online .player-self span {margin-left:8px}
+.online .player-copy,.online .player-self,.online .versus,.online .deck-name,.online .turn-owner,.online .board-head,.online .battle-log {overflow-wrap:anywhere}
+.online .turn-owner small {font-size:12px}
+.online #timeBar {transition:width .3s linear}
+.online #timer,.online #compactTimer {font:500 16px 'DM Mono',monospace;letter-spacing:.04em}
+.online.time-low :is(#timer,#dialogTimer,#compactTimer) {color:var(--red)}
+.online.time-low #timeBar {background:var(--red)}
+.online #compactTimer {display:none}
+.online .battle-log div {font-size:11px;grid-template-columns:52px minmax(0,1fr)}
+.online .battle-log time {font-size:10px}
+.online .log-heading {margin-top:18px}
+.online .panel-tip,.online .tip-box p {font-size:12px;line-height:1.7;color:#536461;margin-top:10px}
+.online #detailPanel {margin-top:17px}
+.online .detail-art {width:min(100%,178px);margin:0 auto 15px;box-shadow:0 3px 7px #3b302420}
+.card-detail {min-width:0;flex:1;overflow-wrap:anywhere}
+.card-detail h3 {font:800 17px 'Shippori Mincho',serif;margin:5px 0 10px}
+.card-detail small {font-size:11px;color:#54675d}
+.card-detail p,.attached {font-size:12px;line-height:1.75;margin:4px 0 8px;color:#43534b}
+.card-detail .tech {border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:6px;padding-top:9px;margin-top:9px;font-size:13px}
+.tech strong,.skill-option strong {color:#216650;white-space:nowrap}
+.card-detail h4 {margin:15px 0 6px;font-size:13px;color:#875f29}
+.attached {padding:8px;background:#eee6d3;border-radius:5px}
+.attached p {margin-bottom:0}
+.online .toast {z-index:85;font-size:13px;text-align:center}
+#effectDialog {width:min(515px,94vw);padding:0;border:1px solid #e3d8c8;border-radius:13px;background:var(--paper);color:var(--ink);box-shadow:0 15px 50px #0a211956}
+#effectDialog::backdrop {background:#091e1bb3;backdrop-filter:blur(3px)}
+#effectForm {display:flex;flex-direction:column;max-height:88vh;max-height:88dvh}
+.dialog-head,.dialog-actions {display:flex;align-items:center;gap:10px;padding:17px 22px}
+.dialog-head {justify-content:space-between;border-bottom:1px solid var(--line)}
+.dialog-head h2 {margin-top:5px;font:800 19px 'Shippori Mincho',serif}
+.dialog-head button {flex-shrink:0}
+#dialogBody {padding:18px 22px;overflow:auto;min-height:0;font-size:14px}
+#dialogBody:empty,#dialogError:empty {display:none}
+.dialog-actions {border-top:1px solid var(--line);justify-content:end}
+#dialogTimer {margin-right:auto;color:#718078;font:13px 'DM Mono',monospace}
+.dialog-actions button,.pile-entry button {cursor:pointer;border-radius:6px;padding:11px 18px;font-size:13px}
+.dialog-actions button:disabled {opacity:.55}
+.preview {display:flex;align-items:flex-start;gap:18px}
+.preview .face {width:34%;flex-shrink:0}
+.effect-choice,.skill-option {display:block;margin-top:14px}
+.effect-choice>span {display:block;font-weight:600;color:#345344;font-size:13px;margin:0 0 6px}
+.effect-choice select {display:block;background:#fffdf8;border:1px solid #c5c8bd;border-radius:5px;color:var(--ink);width:100%;font-size:14px;padding:11px}
+.skill-option {display:flex;align-items:flex-start;gap:10px;padding:14px;border:1px solid #d8d1c4;cursor:pointer;border-radius:7px;background:#fffcf5}
+.skill-option:first-child {margin-top:0}
+.skill-option:has(input:checked){background:#e3eee4;border-color:#45745c}
+.skill-option:has(input:disabled){opacity:.65;cursor:not-allowed}
+.skill-option input {accent-color:var(--green)}
+.skill-option>span{flex:1}
+.skill-option strong {float:right;font-size:13px}
+.skill-option small {display:block;line-height:1.65;margin-top:5px;clear:both}
+.target-hint {margin-top:16px;color:#45604f;font-size:13px}
+#dialogError,.online .caution {color:#ac3027}
+#dialogError {font-size:13px;padding:0 22px 15px}
+.pile-entry {display:flex;gap:5px;margin:6px 0}
+.pile-entry button {border:1px solid var(--line);background:#fffcf5;text-align:left}
+.pile-entry button:first-child {flex:1}
+.pile-entry button[data-revive] {background:var(--green);color:white}
+@media(max-width:1150px){
+  .online .battle-layout {grid-template-columns:190px minmax(0,1fr) 190px}
+  .online .side-panel {padding:14px}
+  .online .board-area {padding:16px}
+}
+@media(max-width:1100px){
+  .online .battle-layout {display:block;max-width:950px}
+  .online .side-panel {display:none}
+  .online #compactTimer {display:inline}
+}
+@media(max-width:680px){
+  .online .topbar {padding:0 10px;height:55px}
+  .online .top-actions {gap:3px}
+  .online .brand .eyebrow,.online .brand-mark {display:none}
+  .online h1 {font-size:16px}
+  .online .top-actions .ghost-btn,.online .board-tools .ghost-btn {display:block;font-size:10px;padding:7px}
+  .online .board-area {padding:10px 7px}
+  .online .board-head {gap:6px}
+  .online .board-head h2 {font-size:15px}
+  .online .board-tools {gap:4px;flex-shrink:0}
+  .online #compactTimer {font-size:13px}
+  .online .rules-board {padding:7px;border-width:4px}
+  .online .rules-grid {grid-template-columns:60px minmax(0,1fr) minmax(0,1fr)}
+  .online .rules-field {grid-column:1/-1}
+  .online .rules-feed {grid-column:3;grid-row:1}
+  .online .rules-piles {gap:3px}
+  .online .back-card,.online .discard-card {width:25px;height:35px}
+  .online .feed-cards,.online .territory-cards {min-height:57px;padding:3px;gap:3px}
+  .online .territory-back {height:22px}
+  .online .territory-back:after {inset:3px;font-size:9px}
+  .online .feed-piece {max-width:35px}
+  .online .rules-field-row {min-height:77px}
+  .online .rules-empty {height:60px}
+  .online .rules-divider {margin:3px 0}
+  .online .hand-area {padding-top:12px}
+  .online .action-row button {flex:auto;min-width:0;padding:9px;font-size:11px}
+  .online .hint {font-size:10px}
+  .preview {gap:10px}
+  .dialog-head,.dialog-actions,#dialogBody {padding:14px}
+}
+.card-detail .status-list {color:#914420;background:#f3e4cd;padding:6px 9px;border-radius:5px}
+.effect-explanation {line-height:1.8;color:#345344}

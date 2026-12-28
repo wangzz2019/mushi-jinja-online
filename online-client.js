@@ -2,128 +2,392 @@
   var $=function(s){return document.querySelector(s)}, $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
   var toast=function(m){var t=$('#toast');if(!t)return;t.textContent=m;t.classList.add('show');clearTimeout(window.__mt);window.__mt=setTimeout(function(){t.classList.remove('show')},2400)};
   var ws=null, playerId=null, state=null, catalog=[], decks=[], currentDeck=null, deckIds=[], selectedCard=null, selectedAttacker=null;
-  var turnTimer=null, turnTimerKey='', turnDeadline=0, turnTimerSentKey='';
-  var TURN_LIMIT_MS=120000;
+  var turnTimer=null, turnDeadline=0;
   var STORE='mushi-jinja-decks-v1';
   function send(action,extra){if(!ws||ws.readyState!==1){toast('サーバーに接続されていません');return}var x=extra||{};x.action=action;ws.send(JSON.stringify(x))}
   function image(c){return 'mushi_cards/images/'+c.card_id+'.png'}
-  function cardMarkup(c,cls){return '<div class="insect-card '+(cls||'')+'" data-card-id="'+c.card_id+'"><div class="card-art"><img src="'+image(c)+'" alt="'+c.name+'" onerror="this.onerror=null;this.src=\'https://bsymntn.com/img/card/'+c.card_id+'.png\'"></div><div class="card-meta"><strong>'+c.name+'</strong><span>コスト '+(c.cost||0)+' · HP '+(c.hp||0)+'</span><small>'+(c.skill1_name||'')+' '+(c.skill1_damage||'')+'</small></div></div>'}
   function normalizeDeck(ids){var counts={};return (Array.isArray(ids)?ids:[]).filter(function(id){counts[id]=(counts[id]||0)+1;return counts[id]<=2}).slice(0,20)}
   function loadDecks(){try{decks=JSON.parse(localStorage.getItem(STORE)||'[]')}catch(e){decks=[]}decks=decks.map(function(d){return {id:d.id,name:d.name,cardIds:normalizeDeck(d.cardIds)}});currentDeck=decks[0]||null;deckIds=currentDeck?currentDeck.cardIds.slice():[]}
   function saveLocal(){localStorage.setItem(STORE,JSON.stringify(decks))}
   function lobby(){if($('#lobbyOverlay'))return;document.body.insertAdjacentHTML('beforeend','<div class="lobby-overlay" id="lobbyOverlay"><div class="lobby-card"><div class="lobby-kicker">MUSHI JINJA / ONLINE</div><h2>デッキを選んで対戦準備</h2><p class="lobby-lead">20枚のデッキを選び、両プレイヤーが準備完了すると対戦が始まります。</p><label class="lobby-label">プレイヤー名<input id="playerName" maxlength="16" value="蟲主"></label><div class="lobby-deck-row"><select id="deckSelect"></select><button class="secondary-btn" id="editDeckBtn">デッキを編集</button></div><div class="lobby-deck-summary" id="deckSummary"></div><div class="lobby-ready-state"><div><span class="ready-light" id="myReadyLight"></span><b id="myReadyText">あなた：未準備</b></div><div><span class="ready-light" id="opReadyLight"></span><b id="opReadyText">相手：接続待ち</b></div></div><button class="primary-btn lobby-start" id="readyBtn">このデッキで開始準備</button><small id="lobbyHint">デッキを作成するには「デッキを編集」を押してください。</small></div></div>');$('#editDeckBtn').onclick=openBuilder;$('#readyBtn').onclick=ready;$('#deckSelect').onchange=function(){currentDeck=decks.find(function(d){return d.id===this.value},this)||null;deckIds=currentDeck?currentDeck.cardIds.slice():[];updateLobby()}}
-  function updateLobby(){lobby();var s=$('#deckSelect');s.innerHTML=decks.map(function(d){return '<option value="'+d.id+'">'+d.name+'（'+d.cardIds.length+'/20）</option>'}).join('')||'<option value="">デッキなし</option>';if(currentDeck)s.value=currentDeck.id;$('#deckSummary').textContent=currentDeck?currentDeck.name+' · '+deckIds.length+' / 20 枚':'保存されたデッキがありません';var ok=deckIds.length===20;$('#readyBtn').disabled=!ok||state&&state.lobby&&state.lobby.you.ready;if(state&&state.lobby){var me=state.lobby.you,op=state.lobby.opponent;$('#myReadyText').textContent='あなた：'+(me.ready?'準備完了':'未準備')+'（'+me.cardCount+'/20）';$('#opReadyText').textContent=op.ready?'相手：準備完了（'+op.cardCount+'/20）':'相手：接続待ち / 未準備';$('#myReadyLight').classList.toggle('ready',me.ready);$('#opReadyLight').classList.toggle('ready',op.ready);$('#lobbyHint').textContent=me.ready?'相手の準備完了を待っています。':'20枚のデッキを選んで準備完了を押してください。'}}
-  function openBuilder(){if(!$('#builderOverlay')){document.body.insertAdjacentHTML('beforeend','<div class="builder-overlay" id="builderOverlay"><div class="builder-shell"><div class="builder-head"><div><span class="eyebrow">DECK BUILDER / LOCAL</span><h2>デッキを組む</h2></div><button class="round-btn" id="closeBuilder">×</button></div><div class="builder-toolbar"><input id="deckNameInput" placeholder="デッキ名" maxlength="24"><input id="cardSearch" placeholder="カード名・技名で検索"><select id="cardTypeFilter"><option value="all">すべて</option><option value="虫">虫カード</option><option value="術">術カード</option></select></div><div class="builder-body"><aside class="selected-deck"><div class="selected-title"><span>選択中のデッキ</span><b id="selectedCount">0 / 20</b></div><div id="selectedList" class="selected-list"></div><button class="primary-btn" id="saveDeckBtn">この内容を保存</button><small>カードをクリックで追加。選択済みカードをクリックすると1枚減ります。</small></aside><section class="catalog-panel"><div class="catalog-head"><span id="catalogCount">全カード</span><span>クリックで追加</span></div><div id="catalogGrid" class="catalog-grid"></div></section></div></div></div>');$('#closeBuilder').onclick=function(){deckIds=currentDeck?currentDeck.cardIds.slice():[];$('#builderOverlay').classList.remove('show');updateLobby()};$('#saveDeckBtn').onclick=saveDeck;$('#cardSearch').oninput=renderBuilder;$('#cardTypeFilter').onchange=renderBuilder}$('#builderOverlay').classList.add('show');$('#deckNameInput').value=currentDeck?currentDeck.name:'';renderBuilder()}
-  function renderBuilder(){var q=(($('#cardSearch')||{}).value||'').toLowerCase(),ty=(($('#cardTypeFilter')||{}).value||'all'),counts={};deckIds.forEach(function(id){counts[id]=(counts[id]||0)+1});var list=catalog.filter(function(c){return (ty==='all'||c.card_type===ty)&&(!q||(c.name+' '+(c.name_ruby||'')+' '+(c.skill1_name||'')).toLowerCase().indexOf(q)>=0)});$('#selectedCount').textContent=deckIds.length+' / 20';$('#selectedList').innerHTML=Object.keys(counts).map(function(id){var c=catalog.find(function(x){return x.card_id===id});return c?'<button class="selected-card" data-remove="'+id+'"><span>'+c.name+'</span><b>×'+counts[id]+'</b></button>':''}).join('')||'<p class="empty-selection">まだカードがありません</p>';$('#catalogCount').textContent=list.length+' / '+catalog.length+' 枚';$('#catalogGrid').innerHTML=list.map(function(c){return '<button class="catalog-card '+(counts[c.card_id]?'in-deck':'')+'" data-add="'+c.card_id+'"><img src="'+image(c)+'" alt="'+c.name+'" onerror="this.onerror=null;this.src=\'https://bsymntn.com/img/card/'+c.card_id+'.png\'"><span>'+c.name+'</span>'+(counts[c.card_id]?'<b>×'+counts[c.card_id]+'</b>':'')+'</button>'}).join('');$$('[data-add]').forEach(function(el){el.onclick=function(){if(deckIds.length>=20)return toast('デッキは20枚までです');if(deckIds.filter(function(id){return id===el.dataset.add}).length>=2)return toast('同じカードは1デッキに2枚までです');deckIds.push(el.dataset.add);renderBuilder()}});$$('[data-remove]').forEach(function(el){el.onclick=function(){var i=deckIds.lastIndexOf(el.dataset.remove);if(i>=0)deckIds.splice(i,1);renderBuilder()}})}
+  function updateLobby(){if(state&&state.status!=='waiting')return;lobby();var s=$('#deckSelect');s.replaceChildren(...decks.map(d=>new Option(d.name+'（'+d.cardIds.length+'/20）',d.id)));
+    if(!decks.length)s.add(new Option('デッキなし',''));
+    const locked=state?.lobby?.you?.ready || false;
+    ['#playerName','#editDeckBtn','#deckSelect'].forEach(sel=>$(sel).disabled=locked);
+    if(currentDeck)s.value=currentDeck.id;$('#deckSummary').textContent=currentDeck?currentDeck.name+' · '+deckIds.length+' / 20 枚':'保存されたデッキがありません';var ok=deckIds.length===20;$('#readyBtn').disabled=!ok||state&&state.lobby&&state.lobby.you.ready;if(state&&state.lobby){var me=state.lobby.you,op=state.lobby.opponent;$('#myReadyText').textContent='あなた：'+(me.ready?'準備完了':'未準備')+'（'+me.cardCount+'/20）';$('#opReadyText').textContent=op.ready?'相手：準備完了（'+op.cardCount+'/20）':'相手：接続待ち / 未準備';$('#myReadyLight').classList.toggle('ready',me.ready);$('#opReadyLight').classList.toggle('ready',op.ready);$('#lobbyHint').textContent=me.ready?'相手の準備完了を待っています。':'20枚のデッキを選んで準備完了を押してください。'}}
+  function openBuilder(){if(!$('#builderOverlay')){document.body.insertAdjacentHTML('beforeend','<div class="builder-overlay" id="builderOverlay"><div class="builder-shell"><div class="builder-head"><div><span class="eyebrow">DECK BUILDER / LOCAL</span><h2>デッキを組む</h2></div><button class="round-btn" id="closeBuilder">×</button></div><div class="builder-toolbar"><input id="deckNameInput" placeholder="デッキ名" maxlength="24"><input id="cardSearch" placeholder="カード名・技名・効果で検索"><select id="cardTypeFilter"><option value="all">すべて</option><option value="虫">虫カード</option><option value="術">術カード</option><option value="強化">強化カード</option></select></div><div class="builder-body"><aside class="selected-deck"><div class="selected-title"><span>選択中のデッキ</span><b id="selectedCount">0 / 20</b></div><div id="selectedList" class="selected-list"></div><button class="primary-btn" id="saveDeckBtn">この内容を保存</button><small>カードをクリックで追加。選択済みカードをクリックすると1枚減ります。</small></aside><section class="catalog-panel"><div class="catalog-head"><span id="catalogCount">全カード</span><span>クリックで追加</span></div><div id="catalogGrid" class="catalog-grid"></div></section></div></div></div>');$('#closeBuilder').onclick=function(){deckIds=currentDeck?currentDeck.cardIds.slice():[];$('#builderOverlay').classList.remove('show');updateLobby()};$('#saveDeckBtn').onclick=saveDeck;$('#cardSearch').oninput=renderBuilder;$('#cardTypeFilter').onchange=renderBuilder}$('#builderOverlay').classList.add('show');$('#deckNameInput').value=currentDeck?currentDeck.name:'';renderBuilder()}
+  function renderBuilder(){var q=(($('#cardSearch')||{}).value||'').toLowerCase(),ty=(($('#cardTypeFilter')||{}).value||'all'),counts={};deckIds.forEach(function(id){counts[id]=(counts[id]||0)+1});var list=catalog.filter(function(c){return (ty==='all'||category(c)===ty)&&(!q||[c.name,c.name_ruby,c.skill1_name,c.skill1_text,c.skill2_name,c.skill2_text,c.spell_text,c.description].join(' ').toLowerCase().indexOf(q)>=0)});$('#selectedCount').textContent=deckIds.length+' / 20';$('#selectedList').innerHTML=Object.keys(counts).map(function(id){var c=catalog.find(function(x){return x.card_id===id});return c?'<button class="selected-card" data-remove="'+id+'"><span>'+c.name+'</span><b>×'+counts[id]+'</b></button>':''}).join('')||'<p class="empty-selection">まだカードがありません</p>';$('#catalogCount').textContent=list.length+' / '+catalog.length+' 枚';$('#catalogGrid').innerHTML=list.map(function(c){return '<button class="catalog-card '+(counts[c.card_id]?'in-deck':'')+'" data-add="'+c.card_id+'" title="'+escapeText(cardSummary(c))+'"><img loading="lazy" src="'+image(c)+'" alt="'+c.name+'" onerror="this.onerror=null;this.src=\'https://bsymntn.com/img/card/'+c.card_id+'.png\'"><span>'+c.name+'</span>'+(counts[c.card_id]?'<b>×'+counts[c.card_id]+'</b>':'')+'</button>'}).join('');$$('[data-add]').forEach(function(el){el.onclick=function(){if(deckIds.length>=20)return toast('デッキは20枚までです');if(deckIds.filter(function(id){return id===el.dataset.add}).length>=2)return toast('同じカードは1デッキに2枚までです');deckIds.push(el.dataset.add);renderBuilder()}});$$('[data-remove]').forEach(function(el){el.onclick=function(){var i=deckIds.lastIndexOf(el.dataset.remove);if(i>=0)deckIds.splice(i,1);renderBuilder()}})}
   function saveDeck(){var name=(($('#deckNameInput')||{}).value||'').trim()||'マイデッキ';if(deckIds.length!==20)return toast('デッキは20枚にしてください');if(deckIds.some(function(id,i){return deckIds.indexOf(id)!==i&&deckIds.slice(0,i+1).filter(function(x){return x===id}).length>2}))return toast('同じカードは1デッキに2枚までです');var d={id:currentDeck?currentDeck.id:'deck-'+Date.now(),name:name,cardIds:deckIds.slice()};var i=decks.findIndex(function(x){return x.id===d.id});if(i>=0)decks[i]=d;else decks.push(d);currentDeck=d;saveLocal();$('#builderOverlay').classList.remove('show');updateLobby();toast('「'+name+'」を保存しました')}
   function ready(){if(!currentDeck||deckIds.length!==20){toast('20枚のデッキを先に保存してください');openBuilder();return}send('ready',{cardIds:deckIds,deckName:currentDeck.name,name:(($('#playerName')||{}).value||'蟲主').trim()})}
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
   // completely when the match starts so a stale modal cannot cover the board.
-  function closeLobby(){var o=$('#lobbyOverlay');if(o)o.remove()}
+  function closeLobby(){document.querySelectorAll('#lobbyOverlay,#builderOverlay').forEach(el=>el.remove())}
   function setText(sel,value){var el=$(sel);if(el)el.textContent=value}
-  function avatarText(name,fallback){var value=(name||fallback||'?').trim();return value?value.slice(0,1):'?'}
+  function avatarText(name,fallback){var value=(name||fallback||'?').trim();return value?Array.from(value)[0]:'?'}
   function backs(count){return Array(Math.max(0,Number(count)||0)).fill('<div class="territory-back"></div>').join('')}
-  function stopTurnTimer(){if(turnTimer){clearInterval(turnTimer);turnTimer=null}turnTimerKey='';turnDeadline=0;turnTimerSentKey='';setText('#timer','--:--')}
-  function refreshTurnTimer(s){
-    if(!s||s.status!=='playing'){stopTurnTimer();return}
-    var key=String(s.turnNumber||1)+'-'+String(s.turn);
-    var remoteDeadline=Number(s.turnDeadline||0);
-    if(turnTimerKey!==key){
-      turnTimerKey=key;
-      turnDeadline=remoteDeadline>0?remoteDeadline:Date.now()+TURN_LIMIT_MS;
-      turnTimerSentKey='';
-      if(turnTimer){clearInterval(turnTimer);turnTimer=null}
+
+  const dialog=$('#effectDialog'), form=$('#effectForm');
+  let selected=null, currentDialog=null, sending=false, connectionLost=false;
+  function escapeText(value) {
+    const chars={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+    return String(value??'').replace(/[&<>"']/g, ch=>chars[ch]);
+  }
+  function category(c){return c.card_type==='虫'?'虫':c.color==='強化'?'強化':'術'}
+  function cardSummary(c){
+    return [c.name, category(c)+' ・ コスト '+c.cost, c.spell_text, ...[1,2].map(i=>{
+      const prefix='skill'+i+'_';
+      return [c[prefix+'name'],c[prefix+'text']].filter(Boolean).join('　');
+    })].filter(Boolean).join('\n');
+  }
+  function face(c,cls=''){
+    if(!c?.card_id) return '<span class="territory-back"></span>';
+    return '<img class="face '+cls+'" src="'+escapeText(image(c))+'" alt="'+escapeText(c.name)+'">';
+  }
+  // Preserve a readable card face even on clients without a local image cache.
+  document.addEventListener('error',event=>{
+    const img=event.target;
+    if(!(img instanceof HTMLImageElement) || !img.matches('.face'))return;
+    const id=img.getAttribute('src').match(/images\/([A-Z0-9]+)\.png$/)?.[1];
+    if(id){img.src='https://bsymntn.com/img/card/'+id+'.png';return}
+    const fallback=document.createElement('span');
+    fallback.className='face text-face';fallback.textContent=img.alt;
+    img.replaceWith(fallback);
+  },true);
+
+  function stopTurnTimer(){
+    clearInterval(turnTimer);turnTimer=null;
+    ['#timer','#compactTimer','#dialogTimer'].forEach(id=>setText(id,'--:--'));
+    $('#timeBar').style.width='0%';
+  }
+  function startClock(s){
+    if(s.status!=='playing'||connectionLost)return stopTurnTimer();
+    // The server alone advances the turn. Local clock skew cannot end a turn.
+    const left=Math.max(0,s.turnDeadline-(s.serverNow||Date.now()));
+    turnDeadline=performance.now()+left;
+    function tick(){
+      const ms=Math.max(0,turnDeadline-performance.now());
+      const n=Math.ceil(ms/1000);
+      const label=[Math.floor(n/60), n%60].map(x=>String(x).padStart(2,'0')).join(':');
+      ['#timer','#compactTimer','#dialogTimer'].forEach(id=>setText(id,label));
+      $('#timeBar').style.width=Math.min(100,ms/(state.turnLimitMs||120000)*100)+'%';
+      document.body.classList.toggle('time-low',n<=15);
     }
-    if(!turnTimer)turnTimer=setInterval(function(){
-      if(!state||state.status!=='playing'||String(state.turnNumber||1)+'-'+String(state.turn)!==turnTimerKey){stopTurnTimer();return}
-      var left=Math.max(0,turnDeadline-Date.now());
-      var seconds=Math.ceil(left/1000);
-      setText('#timer',String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0'));
-      if(left<=0&&state.turn===playerId&&turnTimerSentKey!==turnTimerKey){turnTimerSentKey=turnTimerKey;toast('時間切れ。ターンを終了します');send('endTurn')}
-    },250);
-    var initialLeft=Math.max(0,turnDeadline-Date.now()),initialSeconds=Math.ceil(initialLeft/1000);
-    setText('#timer',String(Math.floor(initialSeconds/60)).padStart(2,'0')+':'+String(initialSeconds%60).padStart(2,'0'));
+    if(!turnTimer)turnTimer=setInterval(tick,250);
+    tick();
+  }
+  function printedSkills(c){
+    return [1,2].map(i=>({index:i,name:c['skill'+i+'_name'],damage:c['skill'+i+'_damage'],
+      text:c['skill'+i+'_text']})).filter(s=>s.name);
+  }
+  function details(c,u){
+    if(!c?.card_id)return '<p>裏向きのカードです。</p>';
+    const cardKind=category(c);
+    const info=[cardKind==='虫'?(u?.color||c.color)+'の虫':cardKind+'カード','コスト '+(c.playCost??c.cost)];
+    if(cardKind==='虫') info.push('HP '+(u?u.hp+' / '+u.maxHp:c.hp));
+    let html='<section class="card-detail"><small>'+escapeText(info.join('　'))+'</small><h3>'+
+      escapeText(c.name)+(u?' <small>#'+escapeText(u.instanceId)+'</small>':'')+'</h3>';
+    if(u?.statuses?.length)html+='<p class="status-list">'+u.statuses.map(escapeText).join(' ／ ')+'</p>';
+    if(c.spell_text)html+='<p>'+escapeText(c.spell_text)+'</p>';
+    const all=printedSkills(c);
+    for(const extra of u?.skills||[]) if(!all.some(s=>s.index===extra.index))all.push(extra);
+    for(const skill of all){
+      const active=u?.skills?.find(s=>s.index===skill.index);
+      const passive=/^[＜<]/.test(skill.name);
+      const number=active?.power??active?.damage??skill.damage;
+      html+='<div class="tech"><b>'+escapeText(skill.name)+'</b><strong>'+
+        (passive?(u?.inactivePassives?.includes(skill.index)?'特性無効':'特性'):escapeText(number))+'</strong></div>';
+      if(skill.text)html+='<p>'+escapeText(active?.text===''?'技の効果は無効です。':skill.text)+'</p>';
+      if(active?.once)html+='<small>'+(active.used?'使用済み':'1度だけ使用可能')+'</small>';
+      if(active?.error&&u?.ownerId===playerId)html+='<small>'+escapeText(active.error)+'</small>';
+    }
+    if(u?.equipment?.length){
+      html+='<h4>装着中の強化カード</h4>';
+      for(const eq of u.equipment) html+='<div class="attached"><b>'+escapeText(eq.name)+'</b><p>'+escapeText(eq.spell_text)+'</p></div>';
+    }
+    if(c.supported===false||c.error)html+='<p class="caution">'+escapeText(c.error||'この効果は未対応です')+'</p>';
+    return html+'</section>';
+  }
+  const waiting=s=>s.prompt || s.waitingForChoice;
+  function canAct(phase){
+    return !connectionLost && state?.status==='playing' && state.turn===playerId &&
+      !waiting(state) && (!phase || (state.phase||state.you.phase)===phase);
+  }
+  function logMarkup(){
+    return state.log.map(x=>'<div><time>'+escapeText(x.time)+'</time><span>'+escapeText(x.message)+'</span></div>').join('');
+  }
+  function closeDialog(){
+    if(dialog.open)dialog.close();
+    currentDialog=null;sending=false;
+  }
+  function openDialog({title,kind='',body='',submit='',skip,run,required=false}){
+    closeDialog();
+    currentDialog={run,skip,required};
+    setText('#dialogTitle',title);setText('#dialogKind',kind);setText('#dialogError','');
+    $('#dialogBody').innerHTML=body;
+    $('#applyEffect').hidden=!submit;$('#applyEffect').disabled=false;
+    setText('#applyEffect',submit);
+    $('#declineEffect').hidden=!skip;$('#declineEffect').disabled=false;
+    $('#closeDialog').hidden=required;
+    dialog.showModal();
+  }
+  $('#closeDialog').onclick=()=>{ if(!currentDialog?.required)closeDialog(); };
+  dialog.addEventListener('cancel',e=>{
+    if(currentDialog?.required||sending)e.preventDefault();
+    else currentDialog=null;
+  });
+  function transmit(action,extra){
+    if(sending||connectionLost)return;
+    sending=true;
+    $('#applyEffect').disabled=true;$('#declineEffect').disabled=true;
+    send(action,extra);
+  }
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(!currentDialog?.run || sending)return;
+    const v=Object.create(null);
+    for(const [key,value] of new FormData(form)) if(value!=='')v[key]=value;
+    currentDialog.run(v);
+  };
+  $('#declineEffect').onclick=()=>currentDialog?.skip?.();
+  function choiceMarkup(choices=[],preferred={}){
+    return choices.map(ch=>{
+      const opts=ch.options||[], key=escapeText(ch.key);
+      if(ch.optional && !opts.length)return '';
+      const selectedValue=opts.some(o=>o.value===preferred[ch.key])?preferred[ch.key]:(!ch.optional && opts.length===1?opts[0].value:null);
+      const hasOptions=opts.length>0;
+      let html='<label class="effect-choice"><span>'+escapeText(ch.label)+(ch.optional?'（任意）':'')+'</span>';
+      html+='<select name="'+key+'" '+(ch.optional?'':'required')+'>';
+      html+='<option value="">'+(ch.optional?'選択しない':hasOptions?'選択してください':'対象がありません')+'</option>';
+      for(const o of opts){
+        html+='<option value="'+escapeText(o.value)+'"'+(String(o.value)===String(selectedValue)?' selected':'')+'>'+escapeText(o.label)+'</option>';
+      }
+      return html+'</select></label>';
+    }).join('');
+  }
+  function showPrompt(prompt){
+    // Explain territory reactions using only cards already visible to this
+    // player. Hand costs for an ordinary play do not apply to the reaction.
+    const drawn=state.you.hand.find(c=>prompt.title.startsWith(c.name+' ・ '));
+    let explanation='';
+    if(drawn){
+      const printed={...drawn,error:null,playCost:drawn.cost};
+      explanation='<div class="preview">'+face(printed)+details(printed)+'</div>';
+    } else {
+      const texts=[...state.you.field,...state.opponent.field].flatMap(u=>printedSkills(u.card))
+        .filter(s=>s.name.replace(/[＜＞]/g,'')===prompt.title && s.text).map(s=>s.text);
+      if(new Set(texts).size===1)explanation='<p class="effect-explanation">'+escapeText(texts[0])+'</p>';
+    }
+    openDialog({
+      title:prompt.title,kind:(drawn?'縄張りから引いたカード　・　':'')+(prompt.optional?'任意効果':'効果の処理'),required:true,
+      body:explanation+choiceMarkup(prompt.choices),
+      submit:prompt.optional?'発動する':'決定',
+      run:v=>transmit('resolveChoice',{...v,promptId:prompt.id}),
+      skip:prompt.optional ? ()=>transmit('resolveChoice',{promptId:prompt.id,skip:true}):null
+    });
+  }
+  function showPlay(c){
+    if(!c||!canAct('main'))return;
+    const label={虫:'場に出す',術:'術を使う',強化:'強化する'}[category(c)];
+    if(c.error||c.supported===false)return toast(c.error||'未対応の効果です');
+    openDialog({
+      title:c.name,kind:category(c)+'カード　・　残り '+state.you.energy+' コスト',
+      body:'<div class="preview">'+face(c)+details(c)+'</div>'+choiceMarkup(c.choices),
+      submit:label,run:v=>transmit('playCard',{...v,cardId:c.card_id,handIndex:c.handIndex})
+    });
+  }
+  function showAttack(u,preferredTarget){
+    if(!u||!canAct('main'))return;
+    const skills=u.skills||[], available=s=>s.supported!==false&&!s.error;
+    const first=skills.find(s=>available(s)&&s.choices?.some(c=>c.key==='targetId'&&c.options.some(o=>o.value===preferredTarget)))||skills.find(available);
+    if(!first)return toast(skills[0]?.error||'この虫は攻撃できません');
+    const list=skills.map(s=>'<label class="skill-option"><input type="radio" name="skillIndex" required value="'+s.index+
+      '" '+(available(s)?'':'disabled ')+(s===first?'checked':'')+'><span><b>'+escapeText(s.name)+
+      '</b><strong>攻撃力 '+escapeText(s.power??s.damage)+'</strong><small>'+escapeText(s.text||'')+'</small>'+
+      (s.error?'<small class="caution">'+escapeText(s.error)+'</small>':'')+'</span></label>').join('');
+    openDialog({
+      title:u.card.name+'　#'+u.instanceId,kind:'攻撃する技を選択',
+      body:list+'<div id="skillTargets"></div>',submit:'攻撃する',
+      run:v=>transmit('attack',{...v,attackerId:u.instanceId,skillIndex:Number(v.skillIndex)})
+    });
+    function renderTargets(s){
+      const choices=s.choices||[];
+      let text='';
+      if(!choices.some(c=>c.key==='targetId'))text=s.name==='盲目攻撃'&&state.opponent.field.length>1?
+        '相手が攻撃対象を選びます。':s.selfDestruct?'技の効果を処理します。':'相手プレイヤーに直接攻撃します。';
+      $('#skillTargets').innerHTML=(text?'<p class="target-hint">'+text+'</p>':'')+choiceMarkup(choices,{targetId:preferredTarget});
+    }
+    renderTargets(first);
+    $$('#dialogBody input[name=skillIndex]').forEach(r=>r.onchange=()=>renderTargets(skills.find(s=>s.index===Number(r.value))));
+  }
+
+  function showDetails(c,u){
+    if(!c?.card_id)return;
+    openDialog({title:c.name,kind:'カード詳細',body:'<div class="preview">'+face(c)+details(c,u)+'</div>'});
+  }
+  function showPiles(){
+    if(!state||waiting(state))return;
+    let cards=[];
+    const body=[state.you,state.opponent].map((p,i)=>{
+      let rows=p.discard.map((c,index)=>{
+        const id=cards.push(c)-1;
+        const revive=!i && [c.skill1_name,c.skill2_name].includes('＜奈落復活＞') && canAct('main');
+        return '<div class="pile-entry"><button type="button" data-inspect="'+id+'">'+escapeText(c.name)+'</button>'+
+          (revive?'<button type="button" data-revive="'+index+'">奈落復活 ・ 6</button>':'')+'</div>';
+      }).join('');
+      return '<h3>'+escapeText(p.name)+'　'+p.discard.length+'枚</h3>'+(rows||'<p>捨て札はありません</p>');
+    }).join('');
+    openDialog({title:'捨て札',kind:'DISCARD',body});
+    $$('[data-inspect]').forEach(b=>b.onclick=()=>showDetails(cards[b.dataset.inspect]));
+    $$('[data-revive]').forEach(b=>b.onclick=()=>transmit('revive',{index:Number(b.dataset.revive)}));
+  }
+  function fieldMarkup(u,enemy){
+    return '<button type="button" data-unit="'+escapeText(u.instanceId)+'" class="battle-piece field-card'+
+      (enemy?' enemy-card':'')+(u.canAttack?' ready-unit':'')+'" title="'+escapeText(cardSummary(u.card))+'">'+
+      face(u.card)+'<span class="unit-id">#'+escapeText(u.instanceId)+'</span>'+
+      '<span class="field-info"><b>'+escapeText(u.color)+'</b> '+u.hp+(u.equipment.length?' ◆'+u.equipment.length:'')+'</span></button>';
+  }
+  function drawSide(p,enemy){
+    const key=enemy?'opponent':'player', half=$('.'+key+'-half');
+    const name=enemy?p.name:'あなた';
+    setText('#'+key+'Avatar',avatarText(p.name));
+    setText('#'+key+'FieldTitle',name+'の場');
+    setText('#'+key+'FieldCount',p.field.length+'体'+(p.hiddenCount?'　裏 '+p.hiddenCount:''));
+    setText('#'+key+'TerritoryLabel',name+'の縄張り');
+    setText('#'+key+'TerritoryCount',p.territoryCount);
+    setText('#'+key+'DeckCount',p.deckCount);
+    setText('#'+key+'DiscardCount',p.discard.length);
+    setText('#'+key+'TurnLabel',(state.turn===p.id&&state.status==='playing'?'▶ ':'')+name+'（'+(p.id===state.firstPlayerId?'先攻':'後攻')+'）');
+    half.querySelector('.territory-cards').innerHTML=backs(p.territoryCount);
+    const field=half.querySelector('.rules-field-row');
+    field.innerHTML=p.field.map(u=>fieldMarkup(u,enemy)).join('')+
+      Array(Math.max(0,4-p.field.length)).fill('<div class="rules-empty"></div>').join('');
+    field.querySelectorAll('[data-unit]').forEach((el,i)=>{
+      const u=p.field[i];
+      el.onclick=()=>{
+        if(enemy && selectedAttacker && canAct('main')){
+          showAttack(selectedAttacker,u.instanceId);return;
+        }
+        select({card:u.card,unit:u,enemy,el});
+      };
+    });
+    const feed=half.querySelector('.feed-cards');
+    feed.innerHTML=p.feed.map(c=>'<button type="button" class="battle-piece feed-piece" '+(c.faceDown?'disabled':'')+
+      ' title="'+escapeText(c.name)+'">'+face(c)+'</button>').join('');
+    feed.querySelectorAll('button').forEach((el,i)=>el.onclick=()=>showDetails(p.feed[i]));
+  }
+  function select(item){
+    if(selected?.el===item.el){showDetails(item.card,item.unit);return}
+    selected=item;
+    selectedCard=item.hand ? item.card : null;
+    selectedAttacker=!item.enemy && item.unit ? item.unit : null;
+    $$('.battle-piece.chosen').forEach(el=>el.classList.remove('chosen'));
+    item.el.classList.add('chosen');
+    controls();
+    if(item.enemy && matchMedia('(max-width:1100px)').matches)showDetails(item.card,item.unit);
+  }
+  function controls(){
+    const setPhase=canAct('set'), mainPhase=canAct('main'), s=state;
+    const c=selectedCard;
+    $('#feedBtn').disabled=!setPhase || !c;
+    $('#mainPhaseBtn').disabled=!setPhase;
+    $('#endTurnBtn').disabled=!canAct();
+    $('#attackBtn').disabled=!mainPhase || !selectedAttacker?.canAttack;
+    $('#summonBtn').disabled=!mainPhase || !c || c.supported===false || !!c.error;
+    $('#inspectBtn').disabled=!selected;
+    $('#quitBtn').disabled=connectionLost || s.status!=='playing';
+    setText('#summonBtn',c?({虫:'場に出す',術:'術を使う',強化:'強化する'}[category(c)]+' ・ '+c.playCost+(c.variableCost?'*':'')):'カードを使う');
+    const reason=selectedAttacker?.skills?.find(x=>x.error)?.error;
+    const hint=connectionLost?'接続が切れました':s.status==='finished'?'対戦終了':
+      s.prompt?'効果を選択してください':s.waitingForChoice?'相手が効果を選択中です':
+      !canAct()?'相手の操作を待っています':setPhase?'エサを1枚置くか、メインフェーズへ進めます':
+      c?(c.error||(c.variableCost?'* 対象や支払い方法によりコストが変わります':c.name+' ・ '+category(c))):
+      selectedAttacker?(selectedAttacker.canAttack?'「技で攻撃」または相手の虫を選択':reason||'この虫は攻撃できません'):
+      '手札か、自分の場の虫を選択してください';
+    setText('#moveHint',hint);
+    const panel=$('#detailPanel');
+    panel.innerHTML=selected?face(selected.card,'detail-art')+details(selected.card,selected.unit):
+      '<p class="panel-heading">カード詳細</p><p class="panel-tip">手札や場のカードを選ぶと、技や効果、強化の内容を確認できます。</p>'+
+      '<div class="tip-box"><div><b>色の相性</b><p>赤 → 緑　緑 → 青　青 → 赤</p><p>相手の弱点を突くとダメージは2倍です。</p></div></div>';
   }
   function render(s){
     state=s;
+    closeDialog();
     if(s.status==='waiting'){stopTurnTimer();updateLobby();return}
     closeLobby();
-    var me=s.you||{},op=s.opponent||{},myTurn=s.turn===playerId,first=s.firstPlayerId;
-    var myRole=first==null?'':(first===me.id?'先攻':'後攻');
-    var opRole=first==null?'相手':(first===op.id?'先攻':'後攻');
-    var firstName=s.firstPlayerName||(first===me.id?me.name:op.name)||'決定中';
-    var secondName=first===me.id?op.name:me.name;
-    var turnNo=String(s.turnNumber||1).padStart(2,'0');
-    var currentName=s.turn===me.id?me.name:op.name;
-    var currentRole=s.turn===first?'先攻':'後攻';
-    var phase=me.phase||(me.hasSetFeed?'main':'set');
-    var isSetPhase=phase==='set',isMainPhase=phase==='main';
-    setText('#opponentName',op.name||'相手');
-    setText('#opponentProfile',opRole+' · オンライン');
-    setText('#opponentRole',opRole);
-    setText('#playerNameDisplay',me.name||'あなた');
-    setText('#playerRoleDisplay',myRole+' · '+(myTurn?'あなたのターン':'相手のターン'));
-    setText('#opponentAvatar',avatarText(op.name,'B'));
-    setText('#playerAvatar',avatarText(me.name,'A'));
-    setText('#firstPlayerLabel',first==null?'先攻：決定中':'先攻：'+firstName+' / 後攻：'+secondName);
-    setText('#matchRound','第 '+turnNo+' ターン');
-    setText('#turnNo',turnNo);
-    setText('#turnDividerNo','第 '+turnNo+' ターン');
-    setText('#turnOwnerText',(currentName||'対戦相手')+'のターン（'+currentRole+'）');
-    setText('#turnAvatar',avatarText(currentName,s.turn===me.id?'A':'B'));
-    setText('#opponentTurnLabel',(op.name||'相手')+'のターン');
-    setText('#playerTurnLabel',(me.name||'あなた')+'のターン');
-    setText('#opponentHandLabel',(op.name||'相手')+'の手札');
-    setText('#opponentHandCount',(op.handCount||0)+'枚');
-    setText('#opponentTerritoryLabel',(op.name||'相手')+'の縄張り');
-    setText('#playerTerritoryLabel',(me.name||'あなた')+'の縄張り');
-    setText('#opponentFieldTitle',(op.name||'相手')+'の場');
-    setText('#playerFieldTitle',(me.name||'あなた')+'の場');
-    setText('#opponentFieldCount',(op.field||[]).length+'体');
-    setText('#playerFieldCount',(me.field||[]).length+'体');
-    setText('#opponentTerritoryCount',String(op.territoryCount||0));
-    setText('#playerTerritoryCount',String(me.territoryCount||0));
-    setText('#opponentDeckCount',String(op.deckCount||0));
-    setText('#playerDeckCount',String(me.deckCount||0));
-    setText('#opponentDiscardCount',String((op.discard||[]).length));
-    setText('#playerDiscardCount',String((me.discard||[]).length));
-    setText('#activeDeckName',(s.lobby&&s.lobby.you&&s.lobby.you.deckName)||currentDeck&&currentDeck.name||'デッキ');
-    setText('#activeDeckMeta',(me.name||'あなた')+' · '+myRole);
-    var hand=$('#hand');
-    if(hand){
-      hand.innerHTML=(me.hand||[]).map(function(c){return cardMarkup(c,'hand-card')}).join('');
-      $$('#hand .hand-card').forEach(function(el){el.onclick=function(){$$('#hand .hand-card').forEach(function(x){x.classList.remove('active-card')});el.classList.add('active-card');selectedCard=el.dataset.cardId;toast(el.querySelector('img').alt+' を選択しました')}})
-    }
-    var mf=$('.player-half .rules-field-row');
-    if(mf){
-      mf.innerHTML=(me.field||[]).map(function(x){return x.card?cardMarkup(x.card,'field-card'):''}).join('')+Array(Math.max(0,4-(me.field||[]).length)).fill('<div class="rules-empty"></div>').join('');
-      $$('.player-half .field-card').forEach(function(el){el.onclick=function(){selectedAttacker=el.dataset.cardId;$$('.player-half .field-card').forEach(function(x){x.classList.remove('selected')});el.classList.add('selected')}})
-    }
-    var of=$('.opponent-half .rules-field-row');
-    if(of){
-      of.innerHTML=(op.field||[]).map(function(x){return x.card?cardMarkup(x.card,'field-card enemy-card'):''}).join('')+Array(Math.max(0,4-(op.field||[]).length)).fill('<div class="rules-empty"></div>').join('');
-      $$('.opponent-half .field-card').forEach(function(el){el.onclick=function(){if(selectedAttacker){send('attack',{attackerId:selectedAttacker,targetId:el.dataset.cardId});selectedAttacker=null}else toast('先に自分の虫を選択してください')}})
-    }
-    var z=$$('.territory-cards');
-    if(z[0])z[0].innerHTML=backs(op.territoryCount);
-    if(z[1])z[1].innerHTML=backs(me.territoryCount);
-    var f=$$('.feed-cards');
-    if(f[0])f[0].innerHTML=(op.feed||[]).map(function(c){return cardMarkup(c)}).join('');
-    if(f[1])f[1].innerHTML=(me.feed||[]).map(function(c){return cardMarkup(c)}).join('');
-    setText('#energyText',(me.energy||0)+' コスト');
-    setText('#phaseLabel',isMainPhase?'メインフェーズ':'セットフェイズ');
-    refreshTurnTimer(s);
-    var mainPhaseBtn=$('#mainPhaseBtn');
-    if(mainPhaseBtn){mainPhaseBtn.disabled=!myTurn||s.status!=='playing'||!isSetPhase;mainPhaseBtn.title=isSetPhase?'エサを置かずにメインフェーズへ進みます':'メインフェーズ中'}
-    var feed=$('#feedBtn');
-    if(feed){feed.disabled=!myTurn||s.status!=='playing'||!isSetPhase;feed.title=isMainPhase?'メインフェーズではエサをセットできません':'エサをセット'}
-    var endTurn=$('#endTurnBtn');if(endTurn)endTurn.disabled=!myTurn||s.status!=='playing';
-    var attack=$('#attackBtn');if(attack)attack.disabled=!myTurn||s.status!=='playing'||!isMainPhase;
-    var summon=$('#summonBtn');
-    if(summon){summon.disabled=!myTurn||s.status!=='playing'||!isMainPhase;summon.title=isSetPhase?'先にメインフェーズへ移行してください':'場に出す'}
-    if($('#battleLog'))$('#battleLog').innerHTML=(s.log||[]).map(function(x){return '<div><time>'+x.time+'</time><span>'+x.message+'</span></div>'}).join('')
+    const me=s.you, op=s.opponent, mine=s.turn===playerId, playing=s.status==='playing';
+    const first=s.firstPlayerId===playerId, current=mine?me:op;
+    const no=String(s.turnNumber).padStart(2,'0');
+    const result=s.winner===null?'引き分け':s.winner===playerId?'勝利！':'敗北';
+    const phase=(s.phase||current.phase)==='main'?'メインフェーズ':'セットフェーズ';
+    selected=selectedCard=selectedAttacker=null;
+    setText('#roomId',s.roomId);
+    setText('#opponentName',op.name);setText('#opponentProfile','対戦相手');
+    setText('#opponentRole',first?'後攻':'先攻');
+    setText('#playerNameDisplay',me.name);setText('#playerRoleDisplay',first?'先攻':'後攻');
+    setText('#firstPlayerLabel','先攻　'+(first?me:op).name+'　／　後攻　'+(first?op:me).name);
+    setText('#turnNo',no);setText('#turnDividerNo','第 '+no+' ターン');
+    setText('#turnOwnerText',playing?current.name+'のターン':result);
+    setText('#turnAvatar',avatarText(current.name));
+    setText('#phaseLabel',playing?phase:'対戦終了');
+    setText('#turnHeading',playing?(s.waitingForChoice?'相手が効果を選択中':mine?'あなたのターン':op.name+'のターン'):result);
+    setText('#enemyLifeText',op.territoryCount+'枚');
+    $('#enemyLifeBar').style.width=Math.min(100,100*op.territoryCount/6)+'%';
+    setText('#opponentHandLabel',op.name+'の手札');
+    setText('#opponentHandCount',op.handCount+'枚');
+    setText('#opponentFeedCount',op.feed.length+'枚');
+    setText('#energyText',me.feed.length+'枚 ・ '+me.energy+' コスト');
+    setText('#activeDeckName',s.lobby.you.deckName);
+    setText('#activeDeckMeta','山札 '+me.deckCount+'枚 ・ エサ '+me.feed.length+'枚');
+    setText('#handCount',me.hand.length+'枚');
+    drawSide(me,false);drawSide(op,true);
+    $('#hand').innerHTML=me.hand.map(c=>'<button type="button" class="battle-piece hand-card" data-card-id="'+
+      escapeText(c.card_id)+'" title="'+escapeText(cardSummary(c))+'">'+face(c)+'<span>'+
+      escapeText(category(c))+' ・ '+c.playCost+'</span></button>').join('');
+    $$('#hand .hand-card').forEach((el,i)=>el.onclick=()=>select({card:me.hand[i],hand:true,el}));
+    $('#battleLog').innerHTML=logMarkup();
+    startClock(s);controls();
+    if(s.prompt)showPrompt(s.prompt);
   }
-  function connect(){ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host);ws.onopen=function(){send('join',{name:($('#playerName')||{}).value||'蟲主'});toast('対戦サーバーに接続しました')};ws.onmessage=function(e){var m=JSON.parse(e.data);if(m.type==='welcome'){playerId=m.playerId;updateLobby()}else if(m.type==='state')render(m.state);else if(m.type==='match_started'){closeLobby();render(m.state)}else if(m.type==='error'){toast(m.message);if($('#lobbyHint'))$('#lobbyHint').textContent=m.message}};ws.onclose=function(){toast('サーバーとの接続が切れました')}}
-  $('#mainPhaseBtn')?.addEventListener('click',function(){send('startMain')});$('#feedBtn')?.addEventListener('click',function(){selectedCard?send('setFeed',{cardId:selectedCard}):toast('手札からエサにするカードを選択してください')});$('#summonBtn')?.addEventListener('click',function(){selectedCard?send('summon',{cardId:selectedCard}):toast('手札から場に出すカードを選択してください')});$('#endTurnBtn')?.addEventListener('click',function(){send('endTurn')});$('#attackBtn')?.addEventListener('click',function(){selectedAttacker?send('attack',{attackerId:selectedAttacker}):toast('自分の虫を選択してください')});
-  lobby();loadDecks();fetch('mushi_cards/cards.json').then(function(r){return r.json()}).then(function(d){catalog=d;updateLobby()}).catch(function(){toast('カードデータを読み込めません')});connect();
+
+  $('#inspectBtn').onclick=()=>{ if(selected)showDetails(selected.card,selected.unit); };
+  $('#pilesBtn').onclick=showPiles;
+  $('#showLog').onclick=()=>{if(state)openDialog({title:'対戦ログ',kind:'LOG',body:'<div class="battle-log">'+logMarkup()+'</div>'})};
+  $('#quitBtn').onclick=()=>openDialog({title:'降参しますか？',kind:'対戦終了',body:'<p>対戦相手の勝利になります。</p>',submit:'降参する',run:()=>transmit('surrender')});
+  $('#feedBtn').onclick=()=>{if(canAct('set')&&selectedCard)send('setFeed',{cardId:selectedCard.card_id})};
+  $('#mainPhaseBtn').onclick=()=>{if(canAct('set'))send('startMain')};
+  $('#summonBtn').onclick=()=>showPlay(selectedCard);
+  $('#attackBtn').onclick=()=>showAttack(selectedAttacker);
+  $('#endTurnBtn').onclick=()=>{if(canAct())send('endTurn')};
+
+  function connect(){
+    ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host);
+    ws.onopen=()=>{
+      send('join',{name:$('#playerName').value||'蟲主'});
+      setText('#networkStatus','接続中');
+    };
+    ws.onmessage=event=>{
+      const m=JSON.parse(event.data);
+      if(m.type==='welcome'){playerId=m.playerId;updateLobby()}
+      else if(m.type==='state'||m.type==='match_started')render(m.state);
+      else if(m.type==='error'){
+        sending=false;
+        if(dialog.open){
+          setText('#dialogError',m.message);
+          $('#applyEffect').disabled=false;$('#declineEffect').disabled=false;
+        } else {toast(m.message);setText('#lobbyHint',m.message)}
+      }
+    };
+    ws.onclose=()=>{
+      connectionLost=true;closeDialog();stopTurnTimer();
+      setText('#networkStatus','切断');setText('#lobbyHint','接続が切れました。ページを再読み込みしてください。');
+      if(state&&state.status!=='waiting')controls();
+      toast('サーバーとの接続が切れました');
+    };
+  }
+  lobby();loadDecks();updateLobby();
+  fetch('mushi_cards/cards.json').then(r=>r.json()).then(d=>{
+    catalog=d;updateLobby();
+    if($('#builderOverlay.show'))renderBuilder();
+  }).catch(()=>toast('カードデータを読み込めません'));
+  connect();
 })();

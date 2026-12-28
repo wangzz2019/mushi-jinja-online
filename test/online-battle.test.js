@@ -1,0 +1,108 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const WebSocket = require('ws');
+const catalog = require('../mushi_cards/cards.json');
+const id = name => catalog.find(c => c.name === name).card_id;
+function deck(...names) {
+  const ids=names.map(id);
+  for(const c of catalog) {
+    if(c.card_type==='虫' && c.cost===1 && !ids.includes(c.card_id)) ids.push(c.card_id);
+    if(ids.length===20) break;
+  }
+  ids[14]=id('ラミーカミキリ');
+  return ids;
+}
+
+// A deterministic shuffle only in this child process. Exercise both client
+// views through the production WebSocket protocol on a fresh ephemeral port.
+test('two clients play a spell, equip, use skill 2, respond and end a turn', {timeout:15000}, async t=>{
+  const server=spawn(process.execPath,['-e',"Math.random=()=>0.999999;require('./server')"],{
+    cwd:require('node:path').join(__dirname,'..'),env:{...process.env,PORT:'0',TURN_LIMIT_MS:'120000'}
+  });
+  const sockets=[];
+  t.after(()=>{for(const ws of sockets) ws.terminate();server.kill();});
+  const [line]=await once(server.stdout,'data');
+  const port=String(line).match(/localhost:(\d+)/)[1];
+  async function connect() {
+    const ws=new WebSocket('ws://127.0.0.1:'+port);
+    sockets.push(ws);
+    const messages=WebSocket.createWebSocketStream(ws,{readableObjectMode:true});
+    const iter=messages[Symbol.asyncIterator]();
+    const client={send:(action,v)=>ws.send(JSON.stringify({action,...v})),async next(type='state'){
+      for(;;) {
+        const {value,done}=await iter.next();
+        assert.equal(done,false);
+        const m=JSON.parse(value);
+        if(m.type===type) {
+          if(type==='state')client.state=m.state;
+          return m;
+        }
+        assert.notEqual(m.type,'error',m.message);
+      }
+    }};
+    await client.next('welcome');
+    await client.next();
+    return client;
+  }
+  const a=await connect(), b=await connect();
+  await a.next(); // B joined
+  async function play(who,action,values={}) {
+    who.send(action,values);
+    await Promise.all([a.next(),b.next()]);
+    assert.equal(a.state.turnNumber,b.state.turnNumber);
+    assert.equal(a.state.turn,b.state.turn);
+    assert.equal(a.state.you.hand.length,b.state.opponent.handCount);
+    assert.equal(b.state.you.hand.length,a.state.opponent.handCount);
+    assert.equal(a.state.opponent.hand,undefined);
+    assert.equal(b.state.opponent.hand,undefined);
+  }
+  const use=(who,name)=>{
+    const c=who.state.you.hand.find(c=>c.name===name);
+    assert.ok(c&&c.supported&&!c.error,name);
+    const options={};
+    for(const ch of c.choices) if(!ch.optional) {
+      assert.equal(ch.options.length,1,ch.label);
+      options[ch.key]=ch.options[0].value;
+    }
+    return play(who,'playCard',{cardId:c.card_id,handIndex:c.handIndex,...options});
+  };
+  await play(a,'ready',{name:'みどり',cardIds:deck('オカダンゴムシ','モモアカアブラムシ','蓑虫の隠れ蓑','ニホンカワトンボ')});
+  await play(b,'ready',{name:'あか',cardIds:deck('ワラジムシ','キカマキリモドキ','天牛の大顎','火花の嵐','蜉蝣の閃き')});
+  assert.equal(b.state.turn,1);
+  assert.equal(b.state.you.hand.length,4);
+  await play(b,'setFeed',{cardId:id('ワラジムシ')});
+  await use(b,'キカマキリモドキ');
+  await use(b,'天牛の大顎');
+  await play(b,'endTurn');
+  await play(a,'setFeed',{cardId:id('オカダンゴムシ')});
+  await use(a,'モモアカアブラムシ');
+  await use(a,'蓑虫の隠れ蓑');
+  assert.equal(a.state.you.field[0].hp,900);
+  await play(a,'endTurn');
+  await play(b,'startMain');
+  await use(b,'火花の嵐');
+  assert.equal(b.state.opponent.field[0].hp,800);
+  const attacker=b.state.you.field[0];
+  assert.equal(attacker.skills[1].damage,700);
+  await play(b,'attack',{attackerId:attacker.instanceId,skillIndex:2,targetId:b.state.opponent.field[0].instanceId});
+  assert.ok(a.state.log.some(l=>/バグイーター.*1400/.test(l.message)));
+  assert.equal(a.state.you.territoryCount,5);
+  assert.equal(a.state.you.field.length,0);
+  assert.ok(a.state.you.discard.some(c=>c.name==='蓑虫の隠れ蓑'));
+  assert.match(a.state.prompt.title,/とびだす/);
+  assert.equal(b.state.prompt,null);
+  assert.equal(b.state.waitingForChoice,true);
+  b.send('endTurn');
+  assert.match((await b.next('error')).message,/選択/);
+  await play(a,'resolveChoice',{promptId:a.state.prompt.id});
+  assert.equal(b.state.opponent.field[0].card.name,'ラミーカミキリ');
+  await use(b,'蜉蝣の閃き');
+  assert.equal(a.state.opponent.field[1].card.name,'ワラジムシ');
+  await play(b,'endTurn');
+  assert.equal(a.state.opponent.field.length,1);
+  assert.ok(b.state.you.discard.some(c=>c.name==='ワラジムシ'));
+  assert.equal(a.state.turnNumber,4);
+});
