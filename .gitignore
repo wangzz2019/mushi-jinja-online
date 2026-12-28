@@ -1,0 +1,13 @@
+node_modules/
+__pycache__/
+*.zip
+*.log
+mushi_cards/images/*.png
+!mushi_cards/images/C6F18C53B3164801AD82A44A52290DF5.png
+!mushi_cards/images/1085691B88304BB28C1533E71E77BFB0.png
+!mushi_cards/images/E7640A553BD241D0B6FC17A89FEEFD6E.png
+!mushi_cards/images/1FF0E821E7FA47258266C12F34244BED.png
+!mushi_cards/images/9D5DC469186F4FB2A5FAA9EC54E14BFB.png
+!mushi_cards/images/E18451FD7E504C9AB7F21DD2792297E5.png
+!mushi_cards/images/C814CB3D9C25433DBA09FD1760B89B39.png
+mushi_cards/cards.sqlite3
