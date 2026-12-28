@@ -44,7 +44,7 @@ function stateFor(viewer) {
 }
 function send(ws, type, payload={}) { if (ws.readyState===1) ws.send(JSON.stringify({type,...payload})); }
 function broadcast() { for (const [id, ws] of room.clients) send(ws,'state',{state:stateFor(id)}); }
-function reject(ws, message) { const seat=playerFor(ws); console.warn(`[reject] seat=${seat===null?'?':seat} ${message}`); send(ws,'error',{message}); }
+function reject(ws, message) { const seat=playerFor(ws); console.warn(`[reject] seat=${seat===null?'?':seat} status=${room.status} ${message}`); send(ws,'error',{message}); }
 function current(ws) { const id=playerFor(ws); if (id===null) return null; if (room.status!=='playing') { reject(ws,'もう1人のプレイヤーを待っています'); return null; } if(room.turn!==id){reject(ws,'相手のターンです');return null;} return room.players[id]; }
 function cardIn(hand,id){return hand.findIndex(x=>x===id)}
 function afterAction(message){log(message);broadcast()}
@@ -85,7 +85,9 @@ function onAction(ws,msg){
     log(`${room.players[seat].name} が「${room.players[seat].deckName}」を選択`); broadcast(); return;
   }
   if(msg.action==='ready'){
-    if(seat===null || room.status!=='waiting'){reject(ws,'準備完了にできるタイミングではありません');return;}
+    if(seat===null){reject(ws,'準備完了にできるタイミングではありません');return;}
+    if(room.status==='playing'){ send(ws,'match_started',{state:stateFor(seat)}); return; }
+    if(room.status!=='waiting'){reject(ws,'準備完了にできるタイミングではありません');return;}
     if(Array.isArray(msg.cardIds)){
       const submittedProblem=deckProblem(msg.cardIds);
       if(submittedProblem){ console.log(`[deck] ${room.players[seat].name} rejected: ${submittedProblem}`); reject(ws,submittedProblem); return; }
