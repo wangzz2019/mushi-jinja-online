@@ -23,7 +23,15 @@ function pickDeck() {
 function newPlayer(id, name) {
   return { id, name, deck: [], hand: [], field: [], feed: [], discard: [], territory: [], energy: 0, hasSetFeed:false, attacked: [], deckName:'', deckIds:[], ready:false };
 }
-function validDeck(ids){ if(!Array.isArray(ids) || ids.length!==20 || !ids.every(id=>typeof id==='string' && cards.has(id))) return false; const counts=new Map(); for(const id of ids){ const n=(counts.get(id)||0)+1; if(n>2) return false; counts.set(id,n); } return true; }
+function deckProblem(ids){
+  if(!Array.isArray(ids) || ids.length!==20) return 'デッキは20枚必要です';
+  const unknown=ids.find(id=>typeof id!=='string' || !cards.has(id));
+  if(unknown) return 'デッキにサーバー未登録のカードがあります: '+unknown;
+  const counts=new Map();
+  for(const id of ids){ const n=(counts.get(id)||0)+1; if(n>2) return '同じカードは1デッキに2枚までです'; counts.set(id,n); }
+  return null;
+}
+function validDeck(ids){ return deckProblem(ids)===null; }
 function shuffled(ids){ const a=[...ids]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
 function preparePlayer(p){ const deck=shuffled(p.deckIds); p.deck=deck; p.hand=p.deck.splice(0,4); p.field=[]; p.feed=[]; p.discard=[]; p.territory=Array.from({length:6},()=>p.deck.pop()); p.energy=0; p.hasSetFeed=false; p.attacked=[]; }
 
@@ -78,7 +86,13 @@ function onAction(ws,msg){
   }
   if(msg.action==='ready'){
     if(seat===null || room.status!=='waiting'){reject(ws,'準備完了にできるタイミングではありません');return;}
-    if(!validDeck(room.players[seat].deckIds)){reject(ws,'先に20枚のデッキを選択してください');return;}
+    if(Array.isArray(msg.cardIds)){
+      const submittedProblem=deckProblem(msg.cardIds);
+      if(submittedProblem){ console.log(`[deck] ${room.players[seat].name} rejected: ${submittedProblem}`); reject(ws,submittedProblem); return; }
+      room.players[seat].deckIds=[...msg.cardIds]; room.players[seat].deckName=(typeof msg.deckName==='string'&&msg.deckName.trim()?msg.deckName.trim().slice(0,24):'マイデッキ');
+    }
+    const problem=deckProblem(room.players[seat].deckIds);
+    if(problem){ console.log(`[ready] ${room.players[seat].name} rejected: ${problem}`); reject(ws,problem); return; }
     room.players[seat].ready=true; log(`${room.players[seat].name} が準備完了`); if(!startIfReady()) broadcast(); return;
   }
   if(msg.action==='unready'){
