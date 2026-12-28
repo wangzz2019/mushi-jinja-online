@@ -4,7 +4,6 @@ const path = require('path');
 const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT || 4173);
-const MAX_FIELD_SIZE = 4;
 const ROOT = __dirname;
 const MIME = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon'};
 const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'mushi_cards', 'cards.json'), 'utf8'));
@@ -114,7 +113,7 @@ function onAction(ws,msg){
     p.feed.push(p.hand.splice(idx,1)[0]);p.energy=p.feed.length;p.hasSetFeed=true;afterAction(`${p.name} がエサをセット`);return;
   }
   if(msg.action==='summon'){
-    const idx=cardIn(p.hand,msg.cardId);const c=cards.get(msg.cardId);if(idx<0||!c||c.card_type!=='虫'){reject(ws,'召喚できる虫カードではありません');return}if(p.field.length>=MAX_FIELD_SIZE){reject(ws,'場がいっぱいです');return}if((c.cost||0)>p.energy){reject(ws,'コストが足りません');return}
+    const idx=cardIn(p.hand,msg.cardId);const c=cards.get(msg.cardId);if(idx<0||!c||c.card_type!=='虫'){reject(ws,'召喚できる虫カードではありません');return}if((c.cost||0)>p.energy){reject(ws,'コストが足りません');return}
     p.hand.splice(idx,1);p.energy-=c.cost||0;p.field.push({card_id:msg.cardId,hp:c.hp||0,maxHp:c.hp||0});afterAction(`${p.name} が ${c.name} を場に出した`);return;
   }
   if(msg.action==='attack'){

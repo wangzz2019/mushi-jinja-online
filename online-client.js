@@ -54,8 +54,8 @@
     setText('#playerTerritoryLabel',(me.name||'あなた')+'の縄張り');
     setText('#opponentFieldTitle',(op.name||'相手')+'の場');
     setText('#playerFieldTitle',(me.name||'あなた')+'の場');
-    setText('#opponentFieldCount',(op.field||[]).length+' / 4');
-    setText('#playerFieldCount',(me.field||[]).length+' / 4');
+    setText('#opponentFieldCount',(op.field||[]).length+'体');
+    setText('#playerFieldCount',(me.field||[]).length+'体');
     setText('#opponentTerritoryCount',String(op.territoryCount||0));
     setText('#playerTerritoryCount',String(me.territoryCount||0));
     setText('#opponentDeckCount',String(op.deckCount||0));
@@ -88,7 +88,7 @@
     setText('#energyText',(me.energy||0)+' コスト');
     ['#feedBtn','#endTurnBtn','#attackBtn'].forEach(function(sel){var b=$(sel);if(b)b.disabled=!myTurn||s.status!=='playing'});
     var summon=$('#summonBtn');
-    if(summon){summon.disabled=!myTurn||s.status!=='playing'||(me.field||[]).length>=4;summon.title=(me.field||[]).length>=4?'場は4体までです':'場に出す'}
+    if(summon){summon.disabled=!myTurn||s.status!=='playing';summon.title='場に出す'}
     if($('#battleLog'))$('#battleLog').innerHTML=(s.log||[]).map(function(x){return '<div><time>'+x.time+'</time><span>'+x.message+'</span></div>'}).join('')
   }
   function connect(){ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host);ws.onopen=function(){send('join',{name:($('#playerName')||{}).value||'蟲主'});toast('対戦サーバーに接続しました')};ws.onmessage=function(e){var m=JSON.parse(e.data);if(m.type==='welcome'){playerId=m.playerId;updateLobby()}else if(m.type==='state')render(m.state);else if(m.type==='match_started'){closeLobby();render(m.state)}else if(m.type==='error'){toast(m.message);if($('#lobbyHint'))$('#lobbyHint').textContent=m.message}};ws.onclose=function(){toast('サーバーとの接続が切れました')}}
