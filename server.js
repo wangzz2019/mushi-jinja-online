@@ -4,6 +4,7 @@ const path = require('path');
 const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT || 4173);
+const MAX_FIELD_SIZE = 4;
 const ROOT = __dirname;
 const MIME = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon'};
 const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'mushi_cards', 'cards.json'), 'utf8'));
@@ -35,12 +36,12 @@ function validDeck(ids){ return deckProblem(ids)===null; }
 function shuffled(ids){ const a=[...ids]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
 function preparePlayer(p){ const deck=shuffled(p.deckIds); p.deck=deck; p.hand=p.deck.splice(0,4); p.field=[]; p.feed=[]; p.discard=[]; p.territory=Array.from({length:6},()=>p.deck.pop()); p.energy=0; p.hasSetFeed=false; p.attacked=[]; }
 
-const room = { roomId:'R-0917', clients: new Map(), players: [newPlayer(0,'プレイヤー A'),newPlayer(1,'プレイヤー B')], turn: 0, turnNumber: 1, status:'waiting', winner:null, log:[] };
+const room = { roomId:'R-0917', clients: new Map(), players: [newPlayer(0,'プレイヤー A'),newPlayer(1,'プレイヤー B')], turn: 0, firstPlayer: null, turnNumber: 1, status:'waiting', winner:null, log:[] };
 function log(message) { room.log.unshift({time:new Date().toLocaleTimeString('ja-JP',{hour12:false}),message}); room.log=room.log.slice(0,8); }
 function playerFor(ws) { for (const [id, client] of room.clients) if (client===ws) return id; return null; }
 function stateFor(viewer) {
   const me = room.players[viewer]; const other = room.players[viewer===0?1:0];
-  return { status:room.status, roomId:room.roomId, turn:room.turn, activePlayerId:room.turn, turnNumber:room.turnNumber, winner:room.winner, lobby:{you:{deckName:me.deckName,cardCount:me.deckIds.length,ready:me.ready},opponent:{deckName:other.deckName,cardCount:other.deckIds.length,ready:other.ready}}, you: {id:me.id,name:me.name,hand:me.hand.map(publicCard),field:me.field.map(x=>({...x,card:publicCard(x.card_id)})),feed:me.feed.map(publicCard),discard:me.discard.map(publicCard),territoryCount:me.territory.length,deckCount:me.deck.length,energy:me.energy,hasSetFeed:me.hasSetFeed}, opponent:{id:other.id,name:other.name,handCount:other.hand.length,field:other.field.map(x=>({...x,card:publicCard(x.card_id)})),feed:other.feed.map(publicCard),discard:other.discard.map(publicCard),territoryCount:other.territory.length,deckCount:other.deck.length}, log:room.log };
+  return { status:room.status, roomId:room.roomId, turn:room.turn, activePlayerId:room.turn, firstPlayerId:room.firstPlayer, firstPlayerName:room.firstPlayer===null?null:room.players[room.firstPlayer].name, turnNumber:room.turnNumber, winner:room.winner, lobby:{you:{deckName:me.deckName,cardCount:me.deckIds.length,ready:me.ready},opponent:{deckName:other.deckName,cardCount:other.deckIds.length,ready:other.ready}}, you: {id:me.id,name:me.name,hand:me.hand.map(publicCard),field:me.field.map(x=>({...x,card:publicCard(x.card_id)})),feed:me.feed.map(publicCard),discard:me.discard.map(publicCard),territoryCount:me.territory.length,deckCount:me.deck.length,energy:me.energy,hasSetFeed:me.hasSetFeed}, opponent:{id:other.id,name:other.name,handCount:other.hand.length,field:other.field.map(x=>({...x,card:publicCard(x.card_id)})),feed:other.feed.map(publicCard),discard:other.discard.map(publicCard),territoryCount:other.territory.length,deckCount:other.deck.length}, log:room.log };
 }
 function send(ws, type, payload={}) { if (ws.readyState===1) ws.send(JSON.stringify({type,...payload})); }
 function broadcast() { for (const [id, ws] of room.clients) send(ws,'state',{state:stateFor(id)}); }
@@ -51,7 +52,7 @@ function afterAction(message){log(message);broadcast()}
 function beginTurn(playerId){
   const p=room.players[playerId];
   p.hasSetFeed=false; p.attacked=[]; p.energy=p.feed.length;
-  const firstTurnNoDraw = room.turnNumber===1 && playerId===0;
+  const firstTurnNoDraw = room.turnNumber===1 && playerId===room.firstPlayer;
   if(!firstTurnNoDraw){
     if(!p.deck.length){ finishByTerritory(); return; }
     p.hand.push(p.deck.shift());
@@ -63,9 +64,9 @@ function startIfReady(){
   const canStart=room.clients.size===2 && room.status==='waiting' && allReady;
   console.log(`[match] clients=${room.clients.size} ready=${room.players.map(p=>p.ready).join(',')} decks=${room.players.map(p=>p.deckIds.length).join(',')} canStart=${canStart}`);
   if(!canStart) return false;
-  room.players.forEach(preparePlayer); room.status='playing'; room.turn=0; room.turnNumber=1;
+  room.players.forEach(preparePlayer); room.status='playing'; room.firstPlayer=Math.random()<0.5?0:1; room.turn=room.firstPlayer; room.turnNumber=1;
   room.players.forEach(p=>{p.energy=p.feed.length;p.hasSetFeed=false;p.attacked=[]});
-  log(`対戦開始。${room.players[0].deckName} vs ${room.players[1].deckName}。先攻プレイヤー A の1ターン目はドローなし`); for(const [id,ws] of room.clients) send(ws,'match_started',{state:stateFor(id)}); broadcast();
+  log(`対戦開始。${room.players[0].deckName} vs ${room.players[1].deckName}。${room.players[room.firstPlayer].name} が先攻。先攻の1ターン目はドローなし`); for(const [id,ws] of room.clients) send(ws,'match_started',{state:stateFor(id)}); broadcast();
   return true;
 }
 function onAction(ws,msg){
@@ -88,6 +89,7 @@ function onAction(ws,msg){
     if(seat===null){reject(ws,'準備完了にできるタイミングではありません');return;}
     if(room.status==='playing'){ send(ws,'match_started',{state:stateFor(seat)}); return; }
     if(room.status!=='waiting'){reject(ws,'準備完了にできるタイミングではありません');return;}
+    if(typeof msg.name==='string' && msg.name.trim()) room.players[seat].name=msg.name.trim().slice(0,16);
     if(Array.isArray(msg.cardIds)){
       const submittedProblem=deckProblem(msg.cardIds);
       if(submittedProblem){ console.log(`[deck] ${room.players[seat].name} rejected: ${submittedProblem}`); reject(ws,submittedProblem); return; }
@@ -112,7 +114,7 @@ function onAction(ws,msg){
     p.feed.push(p.hand.splice(idx,1)[0]);p.energy=p.feed.length;p.hasSetFeed=true;afterAction(`${p.name} がエサをセット`);return;
   }
   if(msg.action==='summon'){
-    const idx=cardIn(p.hand,msg.cardId);const c=cards.get(msg.cardId);if(idx<0||!c){reject(ws,'召喚できるカードではありません');return}if(p.field.length>=4){reject(ws,'場がいっぱいです');return}if((c.cost||0)>p.energy){reject(ws,'コストが足りません');return}
+    const idx=cardIn(p.hand,msg.cardId);const c=cards.get(msg.cardId);if(idx<0||!c||c.card_type!=='虫'){reject(ws,'召喚できる虫カードではありません');return}if(p.field.length>=MAX_FIELD_SIZE){reject(ws,'場がいっぱいです');return}if((c.cost||0)>p.energy){reject(ws,'コストが足りません');return}
     p.hand.splice(idx,1);p.energy-=c.cost||0;p.field.push({card_id:msg.cardId,hp:c.hp||0,maxHp:c.hp||0});afterAction(`${p.name} が ${c.name} を場に出した`);return;
   }
   if(msg.action==='attack'){
