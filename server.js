@@ -57,7 +57,7 @@ function startIfReady(){
   if(!canStart) return false;
   room.players.forEach(preparePlayer); room.status='playing'; room.turn=0; room.turnNumber=1;
   room.players.forEach(p=>{p.energy=p.feed.length;p.hasSetFeed=false;p.attacked=[]});
-  log(`対戦開始。${room.players[0].deckName} vs ${room.players[1].deckName}。先攻プレイヤー A の1ターン目はドローなし`); broadcast();
+  log(`対戦開始。${room.players[0].deckName} vs ${room.players[1].deckName}。先攻プレイヤー A の1ターン目はドローなし`); for(const [id,ws] of room.clients) send(ws,'match_started',{state:stateFor(id)}); broadcast();
   return true;
 }
 function onAction(ws,msg){
@@ -114,7 +114,7 @@ function onAction(ws,msg){
 function takeTerritory(p){ if(p.territory.length){const card=p.territory.pop();p.hand.push(card)} else {room.winner=room.players.find(x=>x!==p).id;room.status='finished';log(`${room.players.find(x=>x!==p).name} の勝利`)} }
 function finishByTerritory(){room.status='finished';const a=room.players[0].territory.length,b=room.players[1].territory.length;room.winner=a===b?null:(a>b?0:1);log(room.winner===null?'引き分け':`${room.players[room.winner].name} の勝利`);broadcast()}
 
-const server=http.createServer((req,res)=>{let reqPath=decodeURIComponent(req.url.split('?')[0]);if(reqPath==='/')reqPath='/online.html';const file=path.normalize(path.join(ROOT,reqPath));if(!file.startsWith(ROOT)){res.writeHead(403);return res.end('Forbidden')}fs.readFile(file,(err,data)=>{if(err){res.writeHead(404);return res.end('Not found')}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream'});res.end(data)})});
+const server=http.createServer((req,res)=>{let reqPath=decodeURIComponent(req.url.split('?')[0]);if(reqPath==='/')reqPath='/online.html';const file=path.normalize(path.join(ROOT,reqPath));if(!file.startsWith(ROOT)){res.writeHead(403);return res.end('Forbidden')}fs.readFile(file,(err,data)=>{if(err){res.writeHead(404);return res.end('Not found')}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(data)})});
 const wss=new WebSocketServer({server});
 wss.on('connection',ws=>{if(room.clients.size>=2){send(ws,'error',{message:'このルームは満員です'});ws.close();return}const id=[0,1].find(i=>!room.clients.has(i));room.clients.set(id,ws);room.players[id].name=`プレイヤー ${id===0?'A':'B'}`;send(ws,'welcome',{playerId:id,seat:id,roomId:room.roomId});log(`${room.players[id].name} が入室`);broadcast();startIfReady();ws.on('message',raw=>{try{onAction(ws,JSON.parse(raw))}catch(e){reject(ws,'メッセージを処理できませんでした')}});ws.on('close',()=>{room.clients.delete(id);room.players[id].ready=false;if(room.status==='playing'){room.status='finished';room.winner=id===0?1:0;log(`${room.players[id===0?1:0].name} の勝利。相手が退出しました`)}broadcast()})});
 server.listen(PORT,()=>console.log(`蟲神器 Online server: http://localhost:${PORT}`));
