@@ -160,7 +160,7 @@ function createEngine(room, cards, log) {
     if(!c || kind(c)!=='insect') throw new Error('Invalid summoned card');
     const u={
       instanceId:'U'+(++serial),card_id:c.card_id,ownerId:p.id,equipment:[],mods:[],
-      hp:c.hp,maxHp:c.hp,damage:0,permanent:0,attacks:0,used:[],entered:room.turnNumber,
+      hp:c.hp,maxHp:c.hp,damage:0,permanent:0,attacks:0,turnAttacks:0,used:[],entered:room.turnNumber,
       color:c.color,attackBonus:0,noSkills:!!opts.noSkills,noPassive:!!opts.noPassive,
       destroyAtEnd:opts.destroyAtEnd,hideAtEnd:opts.hideAtEnd
     };
@@ -480,7 +480,9 @@ function createEngine(room, cards, log) {
       const issue=plan.validate?.(values,target);
       if(issue) return issue;
       p.energy-=value(p,'attackTax');
+      // A spell can refund an attack slot without erasing the attack itself.
       u.attacks++;
+      u.turnAttacks++;
       if(u.bonusSkill===s.index) delete u.bonusSkill;
       if(plan.once) u.used.push(s.index);
       const proceed=plan.before?.(values,target);
@@ -577,19 +579,23 @@ function createEngine(room, cards, log) {
     if(u.returnAtEnd) statuses.push('ターン終了時に手札に戻る');
     if(u.hideAtEnd) statuses.push('ターン終了時に裏向きで捨て札へ');
     const inactive=rawSkills(creature(u)).filter(passive).filter(s=>!has(u,s.name.slice(1,-1)));
+    let hasAvailableSkill=false;
     const list=attacks(u).map(s=>{
       const {plan,supported,error,choices}=attackPlan(p,u,s);
+      if(supported && !error)hasAvailableSkill=true;
       const amount=typeof plan?.damage==='number'?plan.damage:s.damage;
       return {...s,damage:Math.max(0,amount+u.attackBonus),supported,error:self?error:undefined,choices:self?choices:[],
         used:!!plan?.once && u.used.includes(s.index),once:!!plan?.once,selfDestruct:!!plan?.selfDestruct};
     });
+    const ready=room.status==='playing' && p.phase==='main' && !prompts.length &&
+      p.id===room.turn && hasAvailableSkill;
     return {
       instanceId:u.instanceId,ownerId:u.ownerId,card_id:u.card_id,card:publicCard(u.copyId||u.card_id),
       hp:u.hp,maxHp:u.maxHp,color:u.color,attacks:u.attacks,permanent:u.permanent,
       equipment:u.equipment.map(publicCard),skills:list,attackBonus:u.attackBonus,statuses,
       inactivePassives:inactive.map(s=>s.index),
-      canAttack:self && room.status==='playing' && p.phase==='main' && !prompts.length &&
-        p.id===room.turn && list.some(s=>s.supported&&!s.error)
+      turnAttacks:u.turnAttacks,canAttackAgain:u.turnAttacks>0 && ready,
+      canAttack:self && ready
     };
   }
   function view(p,self) {
@@ -661,6 +667,7 @@ function createEngine(room, cards, log) {
       for(const u of p.field) {
         u.mods=u.mods.filter(m=>m.until>=room.turnNumber);
         u.attacks=0;
+        u.turnAttacks=0;
         delete u.bonusSkill;
       }
     }

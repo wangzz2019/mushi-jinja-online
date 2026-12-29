@@ -87,7 +87,10 @@ test('two clients play a spell, equip, use skill 2, respond and end a turn', {ti
   assert.equal(b.state.opponent.field[0].hp,800);
   const attacker=b.state.you.field[0];
   assert.equal(attacker.skills[1].damage,700);
+  assert.equal(attacker.turnAttacks,0);
   await play(b,'attack',{attackerId:attacker.instanceId,skillIndex:2,targetId:b.state.opponent.field[0].instanceId});
+  assert.equal(a.state.opponent.field[0].turnAttacks,1);
+  assert.equal(b.state.you.field[0].turnAttacks,1);
   assert.ok(a.state.log.some(l=>/バグイーター.*1400/.test(l.message)));
   assert.equal(a.state.you.territoryCount,5);
   assert.equal(a.state.you.field.length,0);
@@ -100,9 +103,16 @@ test('two clients play a spell, equip, use skill 2, respond and end a turn', {ti
   await play(a,'resolveChoice',{promptId:a.state.prompt.id});
   assert.equal(b.state.opponent.field[0].card.name,'ラミーカミキリ');
   await use(b,'蜉蝣の閃き');
+  assert.deepEqual(a.state.opponent.field.map(u=>u.turnAttacks),[1,0]);
   assert.equal(a.state.opponent.field[1].card.name,'ワラジムシ');
   await play(b,'endTurn');
   assert.equal(a.state.opponent.field.length,1);
+  assert.equal(a.state.opponent.field[0].turnAttacks,0);
   assert.ok(b.state.you.discard.some(c=>c.name==='ワラジムシ'));
   assert.equal(a.state.turnNumber,4);
+  const history=a.state.log;
+  assert.deepEqual(history,b.state.log);
+  assert.ok(history.length>8);
+  assert.ok(history.some(entry=>entry.message.startsWith('対戦開始')));
+  assert.ok(history.every((entry,i)=>!i || entry.id<history[i-1].id));
 });

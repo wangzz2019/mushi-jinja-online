@@ -26,6 +26,57 @@ function setup() {
   return {room,g,p,q,add,attack,next};
 }
 
+test('turn attack history follows individual insects, even after refunds and rejected attacks',()=>{
+  const {g,p,q,add,attack,next}=setup();
+  const a=add(p,28), b=add(p,28), x=add(q,324);
+  const check=(count,again)=>{
+    for(const self of [true,false]){
+      const [first,second]=g.view(p,self).field;
+      assert.deepEqual([first.turnAttacks,first.canAttackAgain],[count,again]);
+      assert.deepEqual([second.turnAttacks,second.canAttackAgain],[0,false]);
+      if(!self)assert.equal(first.canAttack,false);
+    }
+  };
+  check(0,false);
+  assert.equal(attack(a,x),undefined);
+  assert.ok(attack(a,x));
+  check(1,false);
+  p.hand=[id(115)]; // 蟷螂の構え
+  assert.equal(g.act(p,{action:'playCard',cardId:id(115),targetId:a.instanceId}),undefined);
+  assert.equal(a.attacks,0);
+  check(1,true);
+  assert.equal(attack(a,x),undefined);
+  check(2,false);
+  next();
+  check(0,false);
+  assert.equal(g.view(p,true).field[0].canAttack,false);
+  next();
+  assert.equal(g.view(p,true).field[0].canAttack,true);
+  g.mod(b,{noAttack:1});
+  assert.ok(attack(b,x));
+  check(0,false);
+  assert.equal(g.view(p,true).field[1].canAttack,false);
+});
+
+test('combo and equipment reattacks are visible to both players without exposing private options',()=>{
+  for(const number of [7,28]){
+    const {g,p,q,add,attack}=setup();
+    const u=add(p,number),x=add(q,324);
+    if(number===28)g.attach(p,u,id(359)); // 草薙の紅剣
+    for(const n of [1,2]){
+      assert.equal(attack(u,x),undefined);
+      const own=g.view(p,true).field[0],other=g.view(p,false).field[0];
+      assert.equal(own.turnAttacks,n);
+      assert.equal(own.canAttack,n===1);
+      assert.equal(own.canAttackAgain,n===1);
+      assert.equal(other.turnAttacks,n);
+      assert.equal(other.canAttackAgain,n===1);
+      assert.equal(other.canAttack,false);
+      assert.ok(other.skills.every(s=>!s.choices.length && s.error===undefined));
+    }
+  }
+});
+
 test('each copy has its own attacks and one-use skills across turns',()=>{
   const {g,p,q,add,attack,next}=setup();
   const a=add(p,8), b=add(p,8), x=add(q,324);
@@ -117,6 +168,7 @@ test('double attacks require two distinct live targets and apply each color sepa
   const a=add(p,151), x=add(q,28), y=add(q,324);
   assert.ok(attack(a,x,2,{secondTargetId:x.instanceId}));
   assert.equal(attack(a,x,2,{secondTargetId:y.instanceId}),undefined);
+  assert.equal(a.turnAttacks,1);
   assert.equal(x.hp,100);
   assert.equal(y.hp,1900);
 });
@@ -132,6 +184,7 @@ test('the defender chooses the victim of 盲目攻撃 and a timeout resolves man
   assert.ok(g.act(p,response));
   assert.ok(g.act(q,{...response,promptId:'unknown'}));
   assert.equal(g.act(q,response),undefined);
+  assert.equal(a.turnAttacks,1);
   assert.equal(x.hp,2000);
   assert.equal(y.hp,1500);
   assert.ok(g.act(q,response));

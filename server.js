@@ -6,6 +6,7 @@ const { createEngine } = require('./battle-engine');
 
 const PORT = Number(process.env.PORT || 4173);
 const TURN_LIMIT_MS = Number(process.env.TURN_LIMIT_MS || 120000);
+const LOG_LIMIT = 300;
 const ROOT = __dirname;
 const MIME = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon'};
 const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'mushi_cards', 'cards.json'), 'utf8'));
@@ -28,7 +29,11 @@ function preparePlayer(p){ const deck=shuffled(p.deckIds); p.deck=deck; p.hand=p
 const room = { roomId:'R-0917', clients: new Map(), players: [newPlayer(0,'プレイヤー A'),newPlayer(1,'プレイヤー B')], turn: 0, firstPlayer: null, turnNumber: 1, turnDeadline: 0, status:'waiting', winner:null, log:[] };
 let battle=createEngine(room,cards,log);
 let turnTimer=null, endingTurn=false;
-function log(message) { room.log.unshift({time:new Date().toLocaleTimeString('ja-JP',{hour12:false}),message}); room.log=room.log.slice(0,8); }
+let logSequence=0;
+function log(message) {
+  room.log.unshift({id:++logSequence,time:new Date().toLocaleTimeString('ja-JP',{hour12:false}),message});
+  if(room.log.length>LOG_LIMIT) room.log.length=LOG_LIMIT;
+}
 function playerFor(ws) { for (const [id, client] of room.clients) if (client===ws) return id; return null; }
 function stateFor(viewer) {
   const me = room.players[viewer]; const other = room.players[viewer===0?1:0];

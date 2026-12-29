@@ -30,8 +30,11 @@
       <div class="turn-owner"><div class="mini-avatar blue" id="turnAvatar"></div><div><strong id="turnOwnerText">対戦開始待ち</strong><small>残り時間 <b id="timer">--:--</b></small></div></div>
       <div class="progress"><i id="timeBar"></i></div>
     </div>
-    <div class="panel-heading log-heading"><span>対戦ログ</span><span class="small-label">LIVE</span></div>
-    <div class="battle-log" id="battleLog" aria-live="polite"></div>
+    <div class="panel-heading log-heading">
+      <span>対戦ログ <span class="small-label" id="logCount"></span></span>
+      <button type="button" id="latestLog" class="log-latest">↑ 最新へ</button>
+    </div>
+    <div class="battle-log" id="battleLog" tabindex="0" aria-label="対戦ログ（新しい順）" aria-live="polite"></div>
   </aside>
 
   <section class="board-area">
@@ -85,6 +88,7 @@
     <div id="dialogError" role="alert"></div>
     <div class="dialog-actions">
       <span id="dialogTimer"></span>
+      <button type="button" id="latestDialogLog" class="log-latest" hidden>↑ 最新へ</button>
       <button type="button" class="secondary-btn" id="declineEffect">使わない</button>
       <button type="submit" class="primary-btn" id="applyEffect">決定</button>
     </div>

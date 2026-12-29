@@ -347,6 +347,7 @@
     const cardKind=category(c);
     const info=[cardKind==='虫'?(u?.color||c.color)+'の虫':cardKind+'カード','コスト '+(c.playCost??c.cost)];
     if(cardKind==='虫') info.push('HP '+(u?u.hp+' / '+u.maxHp:c.hp));
+    if(u && u.ownerId===state.turn)info.push('このターンの攻撃 '+(u.turnAttacks??u.attacks)+'回');
     let html='<section class="card-detail"><small>'+escapeText(info.join('　'))+'</small><h3>'+
       escapeText(c.name)+(u?' <small>#'+escapeText(u.instanceId)+'</small>':'')+'</h3>';
     if(u?.statuses?.length)html+='<p class="status-list">'+u.statuses.map(escapeText).join(' ／ ')+'</p>';
@@ -375,18 +376,38 @@
     return !connectionLost && state?.status==='playing' && state.turn===playerId &&
       !waiting(state) && (!phase || (state.phase||state.you.phase)===phase);
   }
-  function logMarkup(){
-    return state.log.map(x=>'<div><time>'+escapeText(x.time)+'</time><span>'+escapeText(x.message)+'</span></div>').join('');
+  function updateLog(list,scroller=list){
+    const first=list.firstElementChild;
+    const added=first ? state.log.findIndex(x=>x.id===Number(first.dataset.entry)) : -1;
+    if(added===0)return;
+    const entries=added<0?state.log:state.log.slice(0,added);
+    const markup=entries.map(x=>'<div data-entry="'+escapeText(x.id)+'"><time>'+escapeText(x.time)+
+      '</time><span>'+escapeText(x.message)+'</span></div>').join('');
+    if(added<0){
+      list.innerHTML=markup;
+      scroller.scrollTop=0;
+      return;
+    }
+    // Follow the latest entry at the top. While reading older messages,
+    // compensate for the actual height of the new, possibly wrapped lines.
+    const top=scroller.scrollTop;
+    const before=first.offsetTop;
+    list.insertAdjacentHTML('afterbegin',markup);
+    while(list.childElementCount>state.log.length)list.lastElementChild.remove();
+    scroller.scrollTop=top>1?top+first.offsetTop-before:0;
   }
   function closeDialog(){
     if(dialog.open)dialog.close();
     currentDialog=null;sending=false;
   }
-  function openDialog({title,kind='',body='',submit='',skip,run,required=false}){
+  function openDialog({title,kind='',body='',submit='',skip,run,required=false,logView=false}){
     closeDialog();
-    currentDialog={run,skip,required};
+    currentDialog={run,skip,required,logView};
     setText('#dialogTitle',title);setText('#dialogKind',kind);setText('#dialogError','');
     $('#dialogBody').innerHTML=body;
+    $('#dialogBody').scrollTop=0;
+    $('#dialogBody').tabIndex=logView?0:-1;
+    $('#latestDialogLog').hidden=!logView;
     $('#applyEffect').hidden=!submit;$('#applyEffect').disabled=false;
     setText('#applyEffect',submit);
     $('#declineEffect').hidden=!skip;$('#declineEffect').disabled=false;
@@ -503,11 +524,23 @@
     $$('[data-inspect]').forEach(b=>b.onclick=()=>showDetails(cards[b.dataset.inspect]));
     $$('[data-revive]').forEach(b=>b.onclick=()=>transmit('revive',{index:Number(b.dataset.revive)}));
   }
+  function attackBadge(u,enemy){
+    if((u.turnAttacks??u.attacks)>0){
+      if(u.canAttackAgain)return ['again','再攻撃可'];
+      return ['spent','攻撃済'];
+    }
+    if(state.status!=='playing' || u.ownerId!==state.turn)return ['',''];
+    if(!enemy && canAct('main') && !u.canAttack)return ['blocked','攻撃不可'];
+    return [u.canAttack?'ready':'idle','未攻撃'];
+  }
   function fieldMarkup(u,enemy){
+    const [status,label]=attackBadge(u,enemy);
+    const badge=label?'<span class="attack-badge">'+label+'</span>':'';
+    const title=[cardSummary(u.card),label].filter(Boolean).join('\n');
     return '<button type="button" data-unit="'+escapeText(u.instanceId)+'" class="battle-piece field-card'+
-      (enemy?' enemy-card':'')+(u.canAttack?' ready-unit':'')+'" title="'+escapeText(cardSummary(u.card))+'">'+
+      (enemy?' enemy-card':'')+(u.canAttack?' ready-unit':'')+'" data-attack="'+status+'" title="'+escapeText(title)+'">'+
       face(u.card)+'<span class="unit-id">#'+escapeText(u.instanceId)+'</span>'+
-      '<span class="field-info"><b>'+escapeText(u.color)+'</b> '+u.hp+(u.equipment.length?' ◆'+u.equipment.length:'')+'</span></button>';
+      '<span class="field-info"><b>'+escapeText(u.color)+'</b> '+u.hp+(u.equipment.length?' ◆'+u.equipment.length:'')+'</span>'+badge+'</button>';
   }
   function drawSide(p,enemy){
     const key=enemy?'opponent':'player', half=$('.'+key+'-half');
@@ -574,7 +607,8 @@
   }
   function render(s){
     state=s;
-    closeDialog();
+    const readingLog=currentDialog?.logView && dialog.open && s.status==='playing' && !s.prompt;
+    if(!readingLog)closeDialog();
     if(s.status==='waiting'){stopTurnTimer();updateLobby();return}
     closeLobby();
     const me=s.you, op=s.opponent, mine=s.turn===playerId, playing=s.status==='playing';
@@ -607,14 +641,22 @@
       escapeText(c.card_id)+'" title="'+escapeText(cardSummary(c))+'">'+face(c)+'<span>'+
       escapeText(category(c))+' ・ '+c.playCost+'</span></button>').join('');
     $$('#hand .hand-card').forEach((el,i)=>el.onclick=()=>select({card:me.hand[i],hand:true,el}));
-    $('#battleLog').innerHTML=logMarkup();
+    setText('#logCount',s.log.length+'件');
+    updateLog($('#battleLog'));
+    if(readingLog)updateLog($('#expandedLog'),$('#dialogBody'));
     startClock(s);controls();
     if(s.prompt)showPrompt(s.prompt);
   }
 
   $('#inspectBtn').onclick=()=>{ if(selected)showDetails(selected.card,selected.unit); };
   $('#pilesBtn').onclick=showPiles;
-  $('#showLog').onclick=()=>{if(state)openDialog({title:'対戦ログ',kind:'LOG',body:'<div class="battle-log">'+logMarkup()+'</div>'})};
+  $('#latestLog').onclick=()=>{$('#battleLog').scrollTop=0};
+  $('#latestDialogLog').onclick=()=>{$('#dialogBody').scrollTop=0};
+  $('#showLog').onclick=()=>{
+    if(!state)return;
+    openDialog({title:'対戦ログ',kind:'新しい順',logView:true,body:'<div class="battle-log" id="expandedLog"></div>'});
+    updateLog($('#expandedLog'),$('#dialogBody'));
+  };
   $('#quitBtn').onclick=()=>openDialog({title:'降参しますか？',kind:'対戦終了',body:'<p>対戦相手の勝利になります。</p>',submit:'降参する',run:()=>transmit('surrender')});
   $('#feedBtn').onclick=()=>{if(canAct('set')&&selectedCard)send('setFeed',{cardId:selectedCard.card_id})};
   $('#mainPhaseBtn').onclick=()=>{if(canAct('set'))send('startMain')};

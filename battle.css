@@ -27,10 +27,30 @@
 .online .battle-piece.chosen {outline:3px solid #ebb753;outline-offset:2px}
 .online .face {display:block;width:100%;aspect-ratio:300/422;object-fit:contain;border-radius:4px}
 .online .text-face {display:grid;place-items:center;background:var(--paper);color:var(--ink);font-size:10px;overflow-wrap:anywhere;padding:3px}
-.online .field-card {width:100%;max-width:78px;margin:auto}
+.online .field-card {width:100%;max-width:78px;margin:auto;container-type:inline-size}
 .online .field-card .unit-id {position:absolute;top:0;right:0;border-radius:0 4px;background:#102d2c;color:#fff;font:10px monospace;padding:2px 3px}
 .online .field-info {display:block;font-size:10px;line-height:1.6;color:#d2e2d8;white-space:nowrap}
 .online .ready-unit .field-info {color:#ffdc8a}
+.online .attack-badge {
+  display:flex;justify-content:center;align-items:center;gap:3px;min-height:18px;
+  font:700 10px/1.45 'Yu Gothic UI',Meiryo,sans-serif;white-space:nowrap;
+  border-radius:4px;background:#274d45;color:#e7f2ea;
+}
+.online [data-attack="ready"] .attack-badge {background:#c8efce;color:#113e32}
+.online [data-attack="ready"] .attack-badge::before {content:"";width:6px;height:6px;background:#20714f;border-radius:50%}
+.online [data-attack="spent"] .face {filter:saturate(.25) brightness(.68)}
+.online [data-attack="spent"] .attack-badge {background:#943d32;color:white}
+.online [data-attack="spent"] .attack-badge::before {
+  content:"";width:4px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;
+  transform:translateY(-1px) rotate(45deg);margin-right:2px;
+}
+.online [data-attack="again"] .attack-badge {background:#ffda83;color:#503408}
+.online [data-attack="again"] .face {box-shadow:0 0 0 2px #ffda83}
+.online [data-attack="blocked"] .attack-badge {background:#d8dfdf;color:#344343}
+@container (max-width:48px){
+  .online .field-card .attack-badge {font-size:9px;gap:1px}
+  .online .field-card .field-info {font-size:9px}
+}
 .online .hand-area {padding-top:20px}
 .online .hand-head {gap:12px;margin-bottom:10px}
 .online .hand-head h2 {white-space:nowrap}
@@ -52,8 +72,24 @@
 .online.time-low #timeBar {background:var(--red)}
 .online #compactTimer {display:none}
 .online .battle-log div {font-size:11px;grid-template-columns:52px minmax(0,1fr)}
-.online .battle-log time {font-size:10px}
-.online .log-heading {margin-top:18px}
+.online .battle-log time {font-size:10px;color:#617570}
+.online .log-heading {margin-top:18px;padding-bottom:9px}
+.online .log-latest {border:0;background:transparent;font:inherit;font-size:11px;color:#245744;padding:5px;cursor:pointer}
+.online .log-latest:hover {text-decoration:underline}
+#battleLog {
+  height:clamp(180px,calc(100vh - 460px),560px);overflow-y:auto;scrollbar-gutter:stable;
+  padding-right:6px;
+}
+#battleLog,#dialogBody:has(#expandedLog) {
+  overflow-anchor:none;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#79998d #e4e5dd;
+}
+#battleLog::-webkit-scrollbar,#dialogBody::-webkit-scrollbar {width:8px}
+#battleLog::-webkit-scrollbar-thumb,#dialogBody::-webkit-scrollbar-thumb {background:#79998d;border-radius:8px}
+#battleLog:focus-visible,#dialogBody:has(#expandedLog):focus-visible {outline:2px solid #45745c;outline-offset:-2px}
+#expandedLog {padding:0}
+#expandedLog div {grid-template-columns:64px minmax(0,1fr);font-size:13px}
+#expandedLog time {font-size:12px}
+.online #latestDialogLog {font-size:13px}
 .online .panel-tip,.online .tip-box p {font-size:12px;line-height:1.7;color:#536461;margin-top:10px}
 .online #detailPanel {margin-top:17px}
 .online .detail-art {width:min(100%,178px);margin:0 auto 15px;box-shadow:0 3px 7px #3b302420}
@@ -109,6 +145,7 @@
   .online .battle-layout {display:block;max-width:950px}
   .online .side-panel {display:none}
   .online #compactTimer {display:inline}
+  .online #showLog {display:block}
 }
 @media(max-width:680px){
   .online .topbar {padding:0 10px;height:55px}
