@@ -56,6 +56,58 @@ test('creating, editing, and copying decks keep other decks and names intact', (
   assert.equal(create(db).lastName(),'カブト');
 });
 
+test('the AI has its own saved selection, including mirror decks and the built-in default', ()=>{
+  const db=storage(), lobby=create(db);
+  const red=lobby.saveDeck('赤',cards);
+  const blue=lobby.saveDeck('青',cards.slice().reverse());
+  assert.equal(lobby.selectedAiDeck(),null);
+  lobby.selectAiDeck(red.id);
+  assert.deepEqual(create(db).selectedAiDeck(),red);
+  assert.deepEqual(create(db).selectedDeck(),blue);
+  lobby.selectDeck(red.id);
+  assert.deepEqual(lobby.selectedAiDeck(),lobby.selectedDeck());
+  const edited=lobby.saveDeck('赤改',['new',...cards.slice(1)],red);
+  const copy=lobby.saveDeck('',cards,edited,true);
+  assert.deepEqual(create(db).selectedAiDeck(),edited);
+  assert.deepEqual(create(db).selectedDeck(),copy);
+  lobby.selectAiDeck('');
+  assert.equal(create(db).selectedAiDeck(),null);
+  lobby.selectAiDeck(edited.id);
+  create(db).deleteDeck(edited.id);
+  assert.equal(lobby.selectedAiDeck(),null);
+  assert.deepEqual(lobby.selectedDeck(),copy);
+});
+
+test('AI options skip broken, incomplete, over-limit and unregistered decks without deleting them', ()=>{
+  const db=storage(), lobby=create(db);
+  const saved=[cards,cards.slice(1),[...cards.slice(1),''],Array(20).fill('same'),
+    ['unknown',...cards.slice(1)]].map((cardIds,i)=>({cardIds,id:'id'+i,name:'デッキ'+i}));
+  db.setItem(decksKey,JSON.stringify(saved));
+  const choices=lobby.aiDecks(cards.map(card_id=>({card_id})));
+  assert.deepEqual(choices,[saved[0]]);
+  lobby.selectAiDeck(saved[4].id);
+  assert.equal(lobby.selectedAiDeck(choices),null);
+  assert.deepEqual(lobby.decks(),saved);
+});
+
+test('AI difficulty defaults to normal and survives reloads and changes to either deck', ()=>{
+  const db=storage(), lobby=create(db);
+  assert.equal(lobby.selectedAiDifficulty(),'normal');
+  const deck=lobby.saveDeck('青',cards);
+  lobby.selectAiDeck(deck.id);
+  for(const level of ['easy','normal','hard']){
+    lobby.selectAiDifficulty(level);
+    const next=create(db);
+    assert.equal(next.selectedAiDifficulty(),level);
+    assert.deepEqual(next.selectedDeck(),deck);
+    assert.deepEqual(next.selectedAiDeck(),deck);
+  }
+  lobby.deleteDeck(deck.id);
+  assert.equal(create(db).selectedAiDifficulty(),'hard');
+  db.setItem('mushi-jinja-ai-difficulty-v1','constructor');
+  assert.equal(create(db).selectedAiDifficulty(),'normal');
+});
+
 test('copying without renaming gives each copy a unique name within 24 characters', ()=>{
   const lobby=create(storage());
   const first=lobby.saveDeck('虫'.repeat(24),cards);
@@ -93,6 +145,10 @@ test('blocked storage and quota failures retain session choices without reportin
     const lobby=create(db);
     lobby.setName('青',true);
     const deck=lobby.saveDeck('緑',cards);
+    lobby.selectAiDeck(deck.id);
+    lobby.selectAiDifficulty('easy');
+    assert.equal(lobby.selectedAiDifficulty(),'easy');
+    assert.deepEqual(lobby.selectedAiDeck(),deck);
     assert.equal(lobby.persistent,false);
     assert.deepEqual(lobby.names(),['青']);
     assert.deepEqual(lobby.selectedDeck(),deck);

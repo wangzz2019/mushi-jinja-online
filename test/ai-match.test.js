@@ -40,6 +40,9 @@ async function room(t, aiDelay = 20) {
         if (!m.state) return m;
         assert.equal(m.state.opponent.hand, undefined);
         assert.equal(m.state.opponent.deck, undefined);
+        assert.equal(m.state.opponent.deckIds, undefined);
+        assert.equal(m.state.lobby.opponent.cardIds, undefined);
+        assert.equal(m.state.aiDeck, undefined);
         return m.state;
       }
     }
@@ -54,22 +57,82 @@ async function room(t, aiDelay = 20) {
   };
 }
 
+test('invalid AI decks and difficulty levels leave both seats and lobby settings unchanged', {timeout:10000}, async t => {
+  const connect = await room(t);
+  const a = await connect();
+  const invalid = [
+    null, {}, {name:'未完成', cardIds:cardIds.slice(1)},
+    {name:'未登録', cardIds:['missing', ...cardIds.slice(1)]},
+    {name:'3枚', cardIds:[cardIds[1], ...cardIds.slice(1)]}
+  ];
+  for (const aiDeck of invalid) {
+    a.send('ready', {...solo, aiDeck});
+    assert.match((await a.next('error')).message, /AI/);
+  }
+  for (const aiDifficulty of [null, '', 'expert', 1, ['hard']]) {
+    a.send('ready', {...solo, aiDeck:{name:'練習用', cardIds}, aiDifficulty});
+    assert.match((await a.next('error')).message, /難易度/);
+  }
+  // A failed submission must leave the empty seat free for another human.
+  const b = await connect();
+  const after = await a.next();
+  assert.equal(after.status, 'waiting');
+  assert.equal(after.aiSeat, null);
+  assert.equal(after.aiDifficulty, null);
+  assert.deepEqual(after.lobby.you, a.initial.lobby.you);
+  assert.deepEqual(after.lobby.opponent, b.initial.lobby.you);
+  assert.equal(after.you.name, a.initial.you.name);
+});
+
+test('easy AI plays its selected deck and omitting both options restores defaults next match', {timeout:10000}, async t => {
+  const connect = await room(t);
+  const a = await connect();
+  const opening = ['カナブン', 'ネブトクワガタ'].map(name=>catalog.find(c=>c.name===name).card_id);
+  const aiDeck = {name:'甲虫の練習', cardIds:[...opening, ...opening, ...cardIds.slice(4)]};
+  a.send('ready', {...solo, aiDeck, aiDifficulty:'easy'});
+  const start = await a.next('match_started');
+  assert.equal(start.aiDifficulty, 'easy');
+  assert.equal(start.lobby.opponent.deckName, aiDeck.name);
+  assert.equal(start.lobby.you.deckName, solo.deckName);
+  assert.deepEqual(start.you.hand.map(c=>c.card_id), cardIds.slice(0,4));
+  assert.equal(start.opponent.handCount, 4);
+  let s = await a.next();
+  while (!s.prompt && s.turnNumber===1 && s.status==='playing') s = await a.next();
+  assert.ok(opening.includes(s.opponent.feed[0].card_id));
+  assert.ok(opening.includes(s.opponent.field[0].card_id));
+  assert.equal(s.opponent.handCount, 2);
+  a.send('surrender');
+  assert.equal((await a.next()).status, 'finished');
+  a.send('returnLobby');
+  await a.next('welcome');
+  await a.next();
+  a.send('ready', solo);
+  const rematch = await a.next('match_started');
+  assert.equal(rematch.aiDifficulty, 'normal');
+  assert.equal(rematch.lobby.opponent.deckName, 'AI・三色デッキ');
+});
+
 test('disconnecting during AI thinking pauses moves and resuming restarts them', {timeout:10000}, async t => {
   const connect = await room(t, 500);
   const a = await connect();
-  a.send('ready', solo);
+  const aiDeck = {name:'再接続テスト', cardIds};
+  a.send('ready', {...solo, aiDeck, aiDifficulty:'hard'});
   await a.next('match_started');
   const initial = await a.next();
   assert.equal(initial.turn, initial.aiSeat);
+  assert.equal(initial.aiDifficulty, 'hard');
   const closed = once(a.ws, 'close');
   a.ws.close();
   await closed;
   await delay(700); // Longer than the pending AI action.
   const back = await connect(a.welcome.resumeToken);
   assert.deepEqual(back.initial.opponent, initial.opponent);
+  assert.equal(back.initial.lobby.opponent.deckName, aiDeck.name);
+  assert.equal(back.initial.aiDifficulty, 'hard');
   assert.equal(back.initial.paused, false);
   assert.ok(back.initial.turnRemainingMs > initial.turnRemainingMs - 500);
   const fed = await back.next();
+  assert.equal(fed.aiDifficulty, 'hard');
   assert.equal(fed.opponent.feed.length, 1);
   assert.equal(fed.phase, 'main');
   back.send('surrender');
@@ -154,11 +217,20 @@ test('AI never replaces another player, and leaving a solo result releases eithe
   assert.equal(alone.lobby.opponent.connected, false);
 
   for (let i = 0; i < 2; i++) {
-    b.send('ready', solo);
+    const mirror = {name:solo.deckName, cardIds};
+    const aiDifficulty = i===0 ? 'normal' : 'hard';
+    b.send('ready', {...solo, aiDifficulty, aiDeck:i===0 ? undefined : mirror});
     const start = await b.next('match_started');
     assert.equal(start.aiSeat, 0);
+    assert.equal(start.aiDifficulty, aiDifficulty);
     assert.equal(start.you.id, 1);
+    if (i===1) assert.equal(start.lobby.opponent.deckName, start.lobby.you.deckName);
     assert.equal((await b.next()).turn, 1);
+    // A second ready request can resync the board but cannot reconfigure a live match.
+    b.send('ready', {...solo, aiDifficulty:'easy'});
+    const resynced = await b.next('match_started');
+    assert.equal(resynced.aiDifficulty, aiDifficulty);
+    assert.equal(resynced.lobby.opponent.deckName, start.lobby.opponent.deckName);
     b.send('returnLobby');
     await b.next('error');
     if (i === 0) {
@@ -181,11 +253,13 @@ test('AI never replaces another player, and leaving a solo result releases eithe
     const result = await b.next();
     assert.equal(result.status, 'finished');
     assert.equal(result.winner, 0);
+    assert.equal(result.aiDifficulty, aiDifficulty);
     b.send('returnLobby');
     await b.next('welcome');
     const reset = await b.next();
     assert.equal(reset.status, 'waiting');
     assert.equal(reset.aiSeat, null);
+    assert.equal(reset.aiDifficulty, null);
     assert.equal(reset.lobby.opponent.connected, false);
     assert.equal(reset.lobby.you.turnMinutes, solo.turnMinutes);
     assert.equal(reset.you.hand.length, 0);
@@ -193,11 +267,12 @@ test('AI never replaces another player, and leaving a solo result releases eithe
 
   const other = await connect();
   await b.next();
-  b.send('ready', {cardIds});
+  b.send('ready', {cardIds, aiDeck:{name:'未使用', cardIds}, aiDifficulty:'hard'});
   await Promise.all([b.next(), other.next()]);
-  other.send('ready', {cardIds, name:'ともだち', turnMinutes:solo.turnMinutes});
+  other.send('ready', {cardIds, name:'ともだち', turnMinutes:solo.turnMinutes, aiDifficulty:'unused'});
   const human = await b.next('match_started');
   assert.equal(human.aiSeat, null);
+  assert.equal(human.aiDifficulty, null);
   assert.equal(human.opponent.name, 'ともだち');
   assert.equal((await other.next('match_started')).turn, human.turn);
 });

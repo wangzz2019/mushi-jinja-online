@@ -42,6 +42,26 @@ function select(choices) {
   return values;
 }
 
+test('a missing attack prerequisite is visible before a player or AI chooses the skill',()=>{
+  const players=[0,1].map(id=>({
+    id, phase:'main', energy:1, hand:[], field:[], feed:[], discard:[], territory:[], deck:[]
+  }));
+  const g=createEngine({players,status:'playing',turn:0,turnNumber:1},cards,()=>{});
+  const [p]=players;
+  for(const [number,reason] of [[459,/相手の場/],[379,/捨て札/],[327,/セミ科/],[392,/強化カード/],[193,/ハタケノウマオイ/]]){
+    const u=g.summon(p,id(number));
+    const skill=()=>g.view(p,true).field.find(x=>x.instanceId===u.instanceId).skills.find(s=>s.index===2);
+    const message=skill().error;
+    assert.match(message,reason);
+    assert.equal(g.act(p,{action:'attack',attackerId:u.instanceId,skillIndex:2}),message);
+    assert.equal(u.attacks,0);
+    if(number===193){
+      g.summon(p,id(194));
+      assert.ok(!skill().error);
+    }
+  }
+});
+
 test('each of the 533 printed active skills can resolve on an eligible board',()=>{
   const failures=[];
   let count=0;

@@ -68,7 +68,7 @@
     </div>
     <div class="battle-board rules-board">
       <div class="rules-half opponent-half">
-      <div class="rules-hidden-hand"><span id="opponentHandLabel">相手の手札</span><b id="opponentHandCount">0枚</b><i>非公開</i></div>
+      <div class="rules-hidden-hand"><span id="opponentHandLabel">相手の手札</span><b id="opponentHandCount">0枚</b><span id="aiLevelLabel" hidden></span><i>非公開</i></div>
         <div class="rules-grid">
           <div class="rules-piles"><div class="pile"><div class="back-card">蟲<br>神器</div><small>山札<br><b id="opponentDeckCount">0</b></small></div><div class="pile"><div class="discard-card">✣</div><small>捨て札<br><b id="opponentDiscardCount">0</b></small></div></div>
           <div class="rules-territory"><div class="rules-zone-title"><span id="opponentTerritoryLabel">相手の縄張り</span><b id="opponentTerritoryCount">0</b></div><div class="territory-cards"></div></div>
@@ -137,13 +137,21 @@
       </div>
       <div class="lobby-section">
         <div class="lobby-section-head">
-          <label for="deckSelect">デッキ <span id="deckCount"></span></label>
+          <label for="deckSelect">自分のデッキ <span id="deckCount"></span></label>
           <button id="newDeckBtn">＋ 新規作成</button>
           <button class="remove-local" id="deleteDeckBtn" aria-label="選択中のデッキを削除">削除</button>
         </div>
         <div class="lobby-deck-row">
           <select id="deckSelect"></select>
           <button class="secondary-btn" id="editDeckBtn">デッキを編集</button>
+        </div>
+        <div class="lobby-deck-row ai-deck-row" id="aiDeckRow" hidden>
+          <label for="aiDeckSelect">AIのデッキ
+            <select id="aiDeckSelect" disabled></select>
+          </label>
+          <label for="aiDifficulty">AIの強さ
+            <select id="aiDifficulty" disabled></select>
+          </label>
         </div>
       </div>
       <div class="lobby-section">

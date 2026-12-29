@@ -502,4 +502,5 @@ function plan(g, p, c) {
   }
 }
 
-module.exports = {plan};
+// Share printed values with the opponent's evaluator without exposing the maps.
+module.exports = {plan, hitDamage: name => hits.get(name), teamBonus: name => teamAttack.get(name)};

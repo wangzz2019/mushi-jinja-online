@@ -42,6 +42,7 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .online .board-area {padding:18px 22px}
 .online .board-head {margin-bottom:12px}
 .online .board-tools {align-items:center}
+#aiLevelLabel {padding:2px 7px;border:1px solid #829f91;border-radius:9px;color:#f7efd4;font-size:10px}
 #aiBackBtn {padding:8px 12px;border-radius:5px;font-weight:600;font-size:12px;cursor:pointer}
 .online .side-panel {min-height:calc(100vh - 64px);padding:19px}
 .online .battle-layout {grid-template-columns:228px minmax(0,1fr) 248px}
@@ -230,6 +231,8 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .lobby-section-head .remove-local {color:#9b4434}
 .lobby-section-head button:enabled:hover {text-decoration:underline;text-underline-offset:3px}
 .online .lobby-deck-row {grid-template-columns:minmax(0,1fr) 110px;margin-top:5px}
+.online .ai-deck-row {margin-top:12px}
+.ai-deck-row label {display:grid;min-width:0;gap:6px;font-size:14px;font-weight:600;color:#285340}
 .online .lobby-deck-row :is(input,select,button) {font-family:inherit;font-size:13px;height:41px;border:1px solid #cac8bc;border-radius:5px}
 .online .lobby-deck-row :is(input,select) {width:100%;min-width:0;background:#fffdf9;padding:0 10px;color:var(--ink);text-overflow:ellipsis}
 .online .lobby-deck-row button,.online .deck-save-actions .secondary-btn {background:#e6eee5;border:1px solid #a3b9aa;color:#285340;cursor:pointer}
@@ -262,8 +265,10 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
   .online .lobby-card {padding:18px}
   .online .lobby-card h2 {font-size:20px}
   .lobby-section-head {gap:7px}
-  .lobby-section-head label {font-size:12px}
+  .lobby-section-head label,.ai-deck-row label {font-size:12px}
   .online .lobby-deck-row {grid-template-columns:minmax(0,1fr) 93px}
+  .online .ai-deck-row {grid-template-columns:minmax(0,1fr) 110px}
+  .online .ai-deck-row #aiDifficulty {padding:0 5px}
   .online .lobby-deck-row button {font-size:12px}
   .online .lobby-deck-row :is(input,select) {font-size:16px}
   .lobby-time {gap:6px}

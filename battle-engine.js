@@ -33,8 +33,8 @@ function selections(choices = [], msg) {
   return {values};
 }
 
-function createEngine(room, cards, log) {
-  let serial=0, prompts=[], ending=false;
+function createEngine(room, cards, log, serial=0) {
+  let prompts=[], ending=false;
   // Effects that refer to the result of another effect must see the board
   // after all of its reactions, including any additional prompts they open.
   const deferred=[];
@@ -615,7 +615,8 @@ function createEngine(room, cards, log) {
       hiddenCount:p.field.length-units(p).length
     };
     if(!self) return {...shared,handCount:p.hand.length};
-    return {...shared,hasSetFeed:p.hasSetFeed,hand:p.hand.map((id,i)=>handCard(p,id,i))};
+    return {...shared,hasSetFeed:p.hasSetFeed,canRevive:canRevive(),
+      hand:p.hand.map((id,i)=>handCard(p,id,i))};
   }
   function pending(viewer) {
     if(!prompts.length || room.status!=='playing') return {prompt:null,waitingForChoice:false};

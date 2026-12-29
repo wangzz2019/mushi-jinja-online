@@ -86,6 +86,17 @@
       saved.selectDeck(currentDeck?.id);
       updateLobby();
     };
+    $('#aiDeckSelect').onchange=function(){
+      saved.selectAiDeck(this.value);
+      $('#localWarning').hidden=saved.persistent;
+    };
+    const difficulty=$('#aiDifficulty');
+    difficulty.replaceChildren(...Object.entries(LobbyStorage.aiDifficulties).map(([id,label])=>new Option(label,id)));
+    difficulty.value=saved.selectedAiDifficulty();
+    difficulty.onchange=function(){
+      saved.selectAiDifficulty(this.value);
+      $('#localWarning').hidden=saved.persistent;
+    };
     $('#turnMinutes').onchange=function(){
       pendingMinutes=Number(this.value);
       send('setTurnMinutes',{turnMinutes:pendingMinutes});
@@ -136,6 +147,15 @@
     list.disabled=prepared || !decks.length;
     $('#editDeckBtn').disabled=$('#deleteDeckBtn').disabled=prepared || !currentDeck;
     const alone=op?.connected===false;
+    const aiList=$('#aiDeckSelect');
+    $('#aiDeckRow').hidden=!alone;
+    aiList.disabled=$('#aiDifficulty').disabled=!alone || connectionLost;
+    if(alone){
+      const choices=saved.aiDecks(catalog,decks);
+      aiList.replaceChildren(new Option('AI・三色デッキ（標準）',''),
+        ...choices.map(d=>new Option(d.name+(d.id===currentDeck?.id?'（自分と同じ）':''),d.id)));
+      aiList.value=saved.selectedAiDeck(choices)?.id||'';
+    }
     const canStart=!connectionLost && me?.connected && currentDeck?.cardIds.length===20;
     $('#readyBtn').disabled=!canStart || prepared;
     setText('#readyBtn',prepared?'準備完了':alone?'相手を待つ':'このデッキで開始準備');
@@ -157,7 +177,7 @@
   // Share saved options without switching this tab's current player or deck.
   window.addEventListener('storage',event=>{
     if(event.key && !['mushi-jinja-decks-v1','mushi-jinja-player-names-v1'].includes(event.key))return;
-    if(state?.status!=='waiting'||locked())return;
+    if(state?.status!=='waiting')return;
     updateLobby();
   });
   let deckIndex=null;
@@ -337,11 +357,20 @@
   function ready(mode){
     if(mode==='ai' ? state?.lobby?.opponent.connected!==false : locked())return;
     if(currentDeck?.cardIds.length!==20)return openBuilder(currentDeck);
+    const aiId=mode==='ai' && $('#aiDeckSelect').value;
+    const custom=aiId && saved.aiDecks(catalog).find(d=>d.id===aiId);
+    if(aiId && !custom){
+      updateLobby();
+      return setText('#lobbyHint','AIのデッキが見つかりません。もう一度選んでください。');
+    }
     audio?.unlock();
     saved.selectDeck(currentDeck.id);
     rememberPlayerName(true);
-    send('ready',{mode,cardIds:currentDeck.cardIds,deckName:currentDeck.name,name:playerName,
-      turnMinutes:Number($('#turnMinutes').value)});
+    const message={mode,cardIds:currentDeck.cardIds,deckName:currentDeck.name,name:playerName,
+      turnMinutes:Number($('#turnMinutes').value)};
+    if(mode==='ai')message.aiDifficulty=$('#aiDifficulty').value;
+    if(custom)message.aiDeck={name:custom.name,cardIds:custom.cardIds};
+    send('ready',message);
   }
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
   // completely when the match starts so a stale modal cannot cover the board.
@@ -713,7 +742,10 @@
     const result=s.winner===null?'引き分け':s.winner===playerId?'勝利！':'敗北';
     const phase=(s.phase||current.phase)==='main'?'メインフェーズ':'セットフェーズ';
     setText('#roomId',s.roomId);
-    setText('#opponentName',op.name);setText('#opponentProfile',s.aiSeat!=null?'AI対戦':'対戦相手');
+    setText('#opponentName',op.name);
+    setText('#opponentProfile',s.aiSeat!=null?s.lobby.opponent.deckName:'対戦相手');
+    $('#aiLevelLabel').hidden=s.aiSeat==null;
+    if(s.aiSeat!=null)setText('#aiLevelLabel','強さ　'+LobbyStorage.aiDifficulties[s.aiDifficulty??'normal']);
     setText('#opponentRole',first?'後攻':'先攻');
     setText('#playerNameDisplay',me.name);setText('#playerRoleDisplay',first?'先攻':'後攻');
     setText('#firstPlayerLabel','先攻　'+(first?me:op).name+'　／　後攻　'+(first?op:me).name);
@@ -800,6 +832,8 @@
     else if($('#readyBtn')){
       $('#readyBtn').disabled=true;
       $('#aiBtn').disabled=true;
+      $('#aiDeckSelect').disabled=true;
+      $('#aiDifficulty').disabled=true;
       $('#turnMinutes').disabled=true;
     }
     if(reason){

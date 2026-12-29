@@ -97,7 +97,9 @@ function plan(g, p, u, s) {
       ...(name==='モノクロ針' ? target(x=>x.color==='無','無色の虫を選んでください') : {once}),
       forceKill:(v,x)=>x.hp<x.maxHp
     };
-    case 'テナガ強撃': return {validate:()=>enemy().length<2?'相手の場に虫が2体以上必要です':null};
+    // A prerequisite that depends only on the board is already known to
+    // both the action preview and the server when it rebuilds the plan.
+    case 'テナガ強撃': return {error:enemy().length<2?'相手の場に虫が2体以上必要です':null};
     case 'テナガ攻撃':
     case 'フタマタバサミ':
     case 'みだれ突き': return {target:'enemy',secondTarget:true};
@@ -106,18 +108,18 @@ function plan(g, p, u, s) {
       validate(v,x){ if (x?.color!==g.unit(q,v.secondTargetId)?.color) return '同じ色の虫を2体選んでください'; },
       bonus(v){ const a=g.unit(q,v.targetId),b=g.unit(q,v.secondTargetId);return a&&b&&printed(a).name===printed(b).name ? 500 : 0; }
     };
-    case '肉食': return {validate:()=>discard().filter(insect).length<5?'捨て札に虫が5体必要です':null};
-    case '合唱': return {validate:()=>self().filter(x=>family(printed(x))==='セミ科').length<2?'セミ科の虫が2体必要です':null};
+    case '肉食': return {error:discard().filter(insect).length<5?'捨て札に虫が5体必要です':null};
+    case '合唱': return {error:self().filter(x=>family(printed(x))==='セミ科').length<2?'セミ科の虫が2体必要です':null};
     case 'ウマオイコンボ': {
       const partner=t.match(/自分の場に(.+?)がいる/)[1];
-      return {validate:()=>self().some(x=>printed(x).name===partner)?null:partner+'が必要です'};
+      return {error:self().some(x=>printed(x).name===partner)?null:partner+'が必要です'};
     }
     case '蟷螂蘭舞':
     case '神のカマ連撃':
     case 'カマ連撃':
     case 'デビルアイ':
     case '大顎二刀': return {
-      validate(){ if (t.includes('強化カード') && !u.equipment.length) return '強化カードが必要です'; },
+      error:t.includes('強化カード') && !u.equipment.length ? '強化カードが必要です' : null,
       after(v,x,r){
         if (name==='大顎二刀' && r.drew) g.territory(q);
         if (t.includes('攻撃後') && alive() && enemy().length && u.comboTurn!==turn) {

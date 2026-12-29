@@ -393,4 +393,4 @@ function defend(g,p,u,proceed) {
   return true;
 }
 
-module.exports = {plan, eligible, modifiers, flags, onAttach, onDetach, onLeave, endTurn, defend};
+module.exports = {plan, rule, eligible, modifiers, flags, onAttach, onDetach, onLeave, endTurn, defend};
