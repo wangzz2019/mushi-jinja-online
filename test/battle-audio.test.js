@@ -53,16 +53,40 @@ test('the opening replaces the ordinary cue and each handoff plays once before r
     ['audio/match-start.mp3', 'audio/turn-start.mp3', 'audio/turn-start.mp3']);
 });
 
-test('paused turns, resume, initial snapshots, mute and deck-out stay quiet', async () => {
+test('a decided match sounds once for either winning seat, even across a turn boundary', async () => {
+  for (const winner of [0, 1]) {
+    const {audio, played} = device();
+    audio.unlock();
+    const result = {...state(), status: 'finished', winner, turnNumber: 2};
+    await audio.update(state(), result);
+    await audio.update(result, {...result});
+    await audio.update(null, result);
+    await audio.update(result, lobby);
+    assert.deepEqual(played.map(x => x.file), ['audio/match-end.mp3']);
+  }
+});
+
+test('waiting for a reconnect is quiet but the eventual win sounds once', async () => {
+  const {audio, played} = device();
+  audio.unlock();
+  const paused = {...state(), paused: true};
+  await audio.update(state(), paused);
+  assert.equal(played.length, 0);
+  await audio.update(paused, {...state(), status: 'finished', winner: 0});
+  assert.deepEqual(played.map(x => x.file), ['audio/match-end.mp3']);
+});
+
+test('paused turns, resume, initial snapshots, mute and draws without a winner stay quiet', async () => {
   const {audio, played} = device();
   audio.unlock();
   const first = state(), second = state(0, 0, 'playing', 2);
   await audio.update(null, second);
   await audio.update(first, {...first, paused: true});
   await audio.update({...first, paused: true}, first);
-  await audio.update(first, {...second, status: 'finished'});
+  await audio.update(first, {...second, status: 'finished', winner: null});
   audio.toggle();
   await audio.update(first, second);
+  await audio.update(second, {...second, status: 'finished', winner: 1});
   assert.deepEqual(played, []);
 });
 

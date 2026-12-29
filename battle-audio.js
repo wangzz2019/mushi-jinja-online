@@ -40,6 +40,7 @@ const BattleAudio = (() => {
           session = {
             context,
             start: preload(context, 'match-start'),
+            end: preload(context, 'match-end'),
             turn: preload(context, 'turn-start'),
             draw: preload(context, 'territory-draw')
           };
@@ -82,7 +83,12 @@ const BattleAudio = (() => {
     }
 
     function update(previous, next) {
-      if (!enabled || !previous || next.status === 'waiting' || previous.paused || next.paused) return;
+      if (!enabled || !previous || next.status === 'waiting' || next.paused) return;
+      // An expired reconnect window can decide a match directly from a pause.
+      if (previous.status === 'playing' && next.status === 'finished' && next.winner != null) {
+        return play('end');
+      }
+      if (previous.paused) return;
       // match_started and the following state describe the same transition.
       if (previous.status === 'waiting' && next.status === 'playing' && next.turnNumber === 1) return play('start');
       if (previous.status !== 'playing') return;
