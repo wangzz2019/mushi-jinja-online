@@ -59,7 +59,12 @@
   <section class="board-area">
     <div class="board-head">
       <div><span class="eyebrow" id="phaseLabel">対戦準備</span><h2 id="turnHeading">対戦開始待ち</h2></div>
-      <div class="board-tools"><span id="compactTimer">--:--</span><button class="ghost-btn" id="inspectBtn" disabled>カード詳細</button><button class="ghost-btn" id="pilesBtn">捨て札</button></div>
+      <div class="board-tools">
+        <span id="compactTimer">--:--</span>
+        <button type="button" class="primary-btn" id="aiBackBtn" hidden>準備画面へ</button>
+        <button class="ghost-btn" id="inspectBtn" disabled>カード詳細</button>
+        <button class="ghost-btn" id="pilesBtn">捨て札</button>
+      </div>
     </div>
     <div class="battle-board rules-board">
       <div class="rules-half opponent-half">
@@ -118,7 +123,7 @@
     <div class="lobby-card" role="dialog" aria-labelledby="lobbyTitle">
       <div id="lobbyHeader"><div class="lobby-kicker">MUSHI JINJA / ONLINE</div></div>
       <h2 id="lobbyTitle">デッキを選んで対戦準備</h2>
-      <p class="lobby-lead">プレイヤー名と20枚のデッキを選び、1ターンの制限時間を相手とそろえてください。</p>
+      <p class="lobby-lead">プレイヤー名と20枚のデッキを選びます。2人で遊ぶときは、相手と制限時間をそろえてください。</p>
       <div class="lobby-section">
         <div class="lobby-section-head">
           <label for="playerName">プレイヤー名</label>
@@ -154,7 +159,16 @@
         <div><span class="ready-light" id="myReadyLight"></span><b id="myReadyText">あなた：未準備</b></div>
         <div><span class="ready-light" id="opReadyLight"></span><b id="opReadyText">相手：接続待ち</b></div>
       </div>
-      <button class="primary-btn lobby-start" id="readyBtn">このデッキで開始準備</button>
+      <div class="lobby-actions">
+        <button type="button" class="primary-btn lobby-start" id="readyBtn" disabled>このデッキで開始準備</button>
+        <button type="button" class="lobby-start" id="aiBtn" hidden disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <rect x="4" y="7" width="16" height="13" rx="4"/>
+            <path d="M12 3v4M10 3h4M2 12v3m20-3v3M9 12v3m6-3v3"/>
+          </svg>
+          AIと対戦
+        </button>
+      </div>
       <small id="lobbyHint" role="status"></small>
       <p class="lobby-disclaimer">本サイトは「蟲神器」のファンが制作した非公式の対戦ツールです。株式会社大創出版とは一切関係ありません。カード画像・イラスト等の著作権は各権利者に帰属します。</p>
     </div>

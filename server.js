@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
 const { createEngine } = require('./battle-engine');
+const { createAiDeck, chooseAiAction } = require('./battle-ai');
 
 const PORT = Number(process.env.PORT || 4173);
 const MINUTE_MS = 60000;
@@ -20,6 +21,11 @@ if (!Number.isSafeInteger(RECONNECT_GRACE_MS) || RECONNECT_GRACE_MS < 1 || RECON
   throw new Error('RECONNECT_GRACE_MS must be a positive timer duration in milliseconds');
 }
 const LOG_LIMIT = 300;
+// Pace individual moves so the other player can follow the board and log.
+const AI_DELAY_MS = Number(process.env.AI_DELAY_MS || 750);
+if (!Number.isSafeInteger(AI_DELAY_MS) || AI_DELAY_MS < 0 || AI_DELAY_MS > 2147483647) {
+  throw new Error('AI_DELAY_MS must be a nonnegative timer duration in milliseconds');
+}
 const ROOT = __dirname;
 const MIME = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.mp3':'audio/mpeg'};
 const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'mushi_cards', 'cards.json'), 'utf8'));
@@ -42,6 +48,8 @@ function preparePlayer(p){ const deck=shuffled(p.deckIds); p.deck=deck; p.hand=p
 const room = { roomId:'R-0917', clients: new Map(), players: [newPlayer(0,'プレイヤー A'),newPlayer(1,'プレイヤー B')], turn: 0, firstPlayer: null, turnNumber: 1, turnDeadline: 0, turnLimitMs:DEFAULT_TURN_MS, status:'waiting', winner:null, log:[] };
 let battle=createEngine(room,cards,log);
 let turnTimer=null, endingTurn=false;
+// A computer opponent occupies a seat, never a WebSocket or a resume token.
+let aiSeat=null, aiTimer=null;
 // Seat credentials are private. Do not include them in shared snapshots or logs.
 const resumeTokens = new Map();
 let pause = null;
@@ -51,16 +59,17 @@ function log(message) {
   if(room.log.length>LOG_LIMIT) room.log.length=LOG_LIMIT;
 }
 function playerFor(ws) { for (const [id, client] of room.clients) if (client===ws) return id; return null; }
+function connected(p){return p.id===aiSeat || room.clients.has(p.id)}
 function timeMismatch(){
-  return room.clients.size===2 && room.players[0].turnMinutes!==room.players[1].turnMinutes;
+  return room.players.every(connected) && room.players[0].turnMinutes!==room.players[1].turnMinutes;
 }
 function stateFor(viewer) {
   const me = room.players[viewer]; const other = room.players[viewer===0?1:0];
   const now=Date.now();
   const lobbyPlayer=p=>({deckName:p.deckName,cardCount:p.deckIds.length,ready:p.ready,
-    connected:room.clients.has(p.id),turnMinutes:p.turnMinutes});
+    connected:connected(p),turnMinutes:p.turnMinutes});
   return {
-    status:room.status, roomId:room.roomId, turn:room.turn, activePlayerId:room.turn,
+    status:room.status, roomId:room.roomId, aiSeat, turn:room.turn, activePlayerId:room.turn,
     firstPlayerId:room.firstPlayer, firstPlayerName:room.players[room.firstPlayer]?.name??null,
     turnNumber:room.turnNumber, phase:room.players[room.turn].phase, serverNow:now,
     paused:!!pause, reconnectDeadline:pause?.deadline ?? 0,
@@ -72,12 +81,53 @@ function stateFor(viewer) {
   };
 }
 function send(ws, type, payload={}) { if (ws.readyState===1) ws.send(JSON.stringify({type,...payload})); }
-function broadcast() { if(room.status!=='playing') clearTurnTimer(); for (const [id, ws] of room.clients) send(ws,'state',{state:stateFor(id)}); }
+function broadcast() {
+  if(room.status!=='playing') clearTurnTimer();
+  for (const [id, ws] of room.clients) send(ws,'state',{state:stateFor(id)});
+  scheduleAi();
+}
 function reject(ws, message) { const seat=playerFor(ws); console.warn(`[reject] seat=${seat===null?'?':seat} status=${room.status} ${message}`); send(ws,'error',{message}); }
-function current(ws) { const id=playerFor(ws); if (id===null) return null; if (room.status!=='playing') { reject(ws,'もう1人のプレイヤーを待っています'); return null; } if(room.turn!==id){reject(ws,'相手のターンです');return null;} return room.players[id]; }
-function cardIn(hand,id){return hand.findIndex(x=>x===id)}
-function afterAction(message){log(message);broadcast()}
 function clearTurnTimer(){if(turnTimer){clearTimeout(turnTimer);turnTimer=null}}
+
+// A response to a card effect takes precedence over whose turn it is.
+function aiToAct(){
+  if(aiSeat===null || pause || room.status!=='playing')return false;
+  return battle.waiting() ? !!battle.pending(aiSeat).prompt : room.turn===aiSeat;
+}
+function scheduleAi(){
+  clearTimeout(aiTimer);
+  aiTimer=aiToAct() ? setTimeout(runAiMove,AI_DELAY_MS) : null;
+}
+function runAiMove(){
+  aiTimer=null;
+  if(!aiToAct())return;
+  if(Date.now()>=room.turnDeadline)return advanceTurn(room.turn,true);
+  // Use the same filtered view a player receives. A successful move
+  // broadcasts a new board, which schedules at most one more decision.
+  try {
+    const state=stateFor(aiSeat);
+    const excluded=new Set();
+    for(let i=0;i<8;i++){
+      const move=chooseAiAction(state,cards,excluded);
+      const key=JSON.stringify(move);
+      if(!move || excluded.has(key))break;
+      const error=playMove(aiSeat,move);
+      if(!error)return;
+      // Some combinations of otherwise valid targets fail final validation.
+      excluded.add(key);
+    }
+  } catch(error){
+    console.error('[ai]',error);
+  }
+  // Never expire the human's choices or advance their turn as a fallback.
+  if(!aiToAct())return;
+  const {prompt}=battle.pending(aiSeat);
+  if(!prompt)return playMove(aiSeat,{action:'endTurn'});
+  const reply={action:'resolveChoice',promptId:prompt.id,skip:prompt.optional};
+  for(const ch of prompt.choices)if(!ch.optional)reply[ch.key]=ch.options[0].value;
+  const error=playMove(aiSeat,reply);
+  if(error)console.warn('[ai] '+error);
+}
 function scheduleTurnTimer(duration=room.turnLimitMs){
   clearTurnTimer();
   if(room.status!=='playing') return;
@@ -123,8 +173,8 @@ function advanceTurn(playerId,timedOut=false){
 }
 function startIfReady(){
   const allReady=room.players.every(p=>p.ready);
-  const canStart=room.clients.size===2 && room.status==='waiting' && allReady && !timeMismatch();
-  console.log(`[match] clients=${room.clients.size} ready=${room.players.map(p=>p.ready).join(',')} decks=${room.players.map(p=>p.deckIds.length).join(',')} minutes=${room.players.map(p=>p.turnMinutes).join(',')} canStart=${canStart}`);
+  const canStart=room.players.every(connected) && room.status==='waiting' && allReady && !timeMismatch();
+  console.log(`[match] clients=${room.clients.size} aiSeat=${aiSeat??'-'} ready=${room.players.map(p=>p.ready).join(',')} decks=${room.players.map(p=>p.deckIds.length).join(',')} minutes=${room.players.map(p=>p.turnMinutes).join(',')} canStart=${canStart}`);
   if(!canStart) return false;
   room.turnLimitMs=Math.round(room.players[0].turnMinutes * MINUTE_MS);
   room.players.forEach(preparePlayer); room.status='playing'; room.firstPlayer=Math.random()<0.5?0:1; room.turn=room.firstPlayer; room.turnNumber=1;
@@ -161,21 +211,40 @@ function onAction(ws,msg){
     log(`${room.players[seat].name} が「${room.players[seat].deckName}」を選択`); broadcast(); return;
   }
   if(msg.action==='ready'){
-    if(seat===null){reject(ws,'準備完了にできるタイミングではありません');return;}
     if(room.status==='playing'){ send(ws,'match_started',{state:stateFor(seat)}); return; }
     if(room.status!=='waiting'){reject(ws,'準備完了にできるタイミングではありません');return;}
+    const solo=msg.mode==='ai';
+    // Check again here in case a second browser joined after the button was shown.
+    if(solo && room.clients.size!==1)return reject(ws,'相手が入室したため、AI対戦は開始できません');
     const minutes=msg.turnMinutes===undefined?room.players[seat].turnMinutes:msg.turnMinutes;
     if(!TURN_MINUTES.includes(minutes))return reject(ws,'残り時間を選択肢から選んでください');
-    if(typeof msg.name==='string' && msg.name.trim()) room.players[seat].name=msg.name.trim().slice(0,16);
-    if(Array.isArray(msg.cardIds)){
-      const submittedProblem=deckProblem(msg.cardIds);
-      if(submittedProblem){ console.log(`[deck] ${room.players[seat].name} rejected: ${submittedProblem}`); reject(ws,submittedProblem); return; }
-      room.players[seat].deckIds=[...msg.cardIds]; room.players[seat].deckName=(typeof msg.deckName==='string'&&msg.deckName.trim()?msg.deckName.trim().slice(0,24):'マイデッキ');
+    const p=room.players[seat];
+    const problem=deckProblem(msg.cardIds===undefined ? p.deckIds : msg.cardIds);
+    if(problem)return reject(ws,problem);
+    if(solo){
+      const deckIds=createAiDeck(cards);
+      if(!validDeck(deckIds))return reject(ws,'AIのデッキを準備できませんでした');
+      aiSeat=1-seat;
+      room.players[aiSeat]={...newPlayer(aiSeat,'AI（カブト）'),ready:true,
+        deckIds,deckName:'AI・三色デッキ',turnMinutes:minutes};
     }
-    const problem=deckProblem(room.players[seat].deckIds);
-    if(problem){ console.log(`[ready] ${room.players[seat].name} rejected: ${problem}`); reject(ws,problem); return; }
+    if(typeof msg.name==='string' && msg.name.trim())p.name=msg.name.trim().slice(0,16);
+    if(msg.cardIds){
+      p.deckIds=[...msg.cardIds];
+      p.deckName=typeof msg.deckName==='string'&&msg.deckName.trim()?msg.deckName.trim().slice(0,24):'マイデッキ';
+    }
+    p.turnMinutes=minutes;
+    p.ready=true;
+    log(`${p.name} が準備完了`);
+    if(!startIfReady())broadcast();
+    return;
+  }
+  if(msg.action==='returnLobby'){
+    if(aiSeat===null || room.status!=='finished')return reject(ws,'AI対戦の終了後に準備画面へ戻れます');
+    const minutes=room.players[seat].turnMinutes;
+    resetRoom();
     room.players[seat].turnMinutes=minutes;
-    room.players[seat].ready=true; log(`${room.players[seat].name} が準備完了`); if(!startIfReady()) broadcast(); return;
+    return broadcast();
   }
   if(msg.action==='unready'){
     if(seat!==null && room.status==='waiting'){room.players[seat].ready=false;broadcast();} return;
@@ -184,35 +253,42 @@ function onAction(ws,msg){
     if(seat!==null && room.status==='playing'){ clearTurnTimer(); room.winner=seat===0?1:0; room.status='finished'; log(`${room.players[seat].name} が降参`); broadcast(); }
     return;
   }
+  const error=playMove(seat,msg);
+  if(error)reject(ws,error);
+}
+
+// Both seats use the same validation, clock and end-of-turn effects. The
+// server alone supplies the seat, regardless of the submitted message.
+function playMove(seat,msg){
+  if(room.status!=='playing')return 'もう1人のプレイヤーを待っています';
+  if(Date.now()>=room.turnDeadline)return advanceTurn(room.turn,true);
+  const p=room.players[seat];
   // A triggered effect can belong to the opponent. Only the player named
   // by the current server prompt may respond, even during the other's turn.
-  if(room.status==='playing' && seat!==null) {
-    if(Date.now()>=room.turnDeadline) return advanceTurn(room.turn,true);
-    if(msg.action==='resolveChoice' || battle.waiting() ||
-        ['playCard','summon','attack','revive'].includes(msg.action)) {
-      const error=battle.act(room.players[seat],msg);
-      if(error) return reject(ws,error);
-      if((endingTurn || battle.mustEnd()) && !battle.waiting()) return advanceTurn(room.turn);
-      return broadcast();
-    }
+  if(msg.action==='resolveChoice' || battle.waiting() ||
+      ['playCard','summon','attack','revive'].includes(msg.action)) {
+    const error=battle.act(p,msg);
+    if(error)return error;
+    if(room.status==='playing' && (endingTurn || battle.mustEnd()) && !battle.waiting())return advanceTurn(room.turn);
+    return broadcast();
   }
-  const p=current(ws); if(!p) return; const id=p.id;
-  if(msg.action==='draw'){ reject(ws,'ドローはターン開始時に自動で行われます'); return; }
+  if(room.turn!==seat)return '相手のターンです';
+  if(msg.action==='draw')return 'ドローはターン開始時に自動で行われます';
   if(msg.action==='startMain'){
     if(p.phase==='main') return;
-    if(p.phase!=='set'){reject(ws,'メインフェイズへ移行できません');return}
+    if(p.phase!=='set')return 'メインフェイズへ移行できません';
     enterMainPhase(p); log(`${p.name} がメインフェイズへ移行`); broadcast(); return;
   }
   if(msg.action==='setFeed'){
-    if(p.phase!=='set'){reject(ws,'メインフェイズではエサをセットできません');return}
-    if(p.hasSetFeed){reject(ws,'セットフェイズは1ターン1回です');return}
-    const idx=cardIn(p.hand,msg.cardId); if(idx<0){reject(ws,'そのカードは手札にありません');return}
-    battle.feed(p,p.hand.splice(idx,1)[0]);p.hasSetFeed=true;enterMainPhase(p);afterAction(`${p.name} がエサをセット`);return;
+    if(p.phase!=='set')return 'メインフェイズではエサをセットできません';
+    if(p.hasSetFeed)return 'セットフェイズは1ターン1回です';
+    const idx=p.hand.indexOf(msg.cardId);
+    if(idx<0)return 'そのカードは手札にありません';
+    battle.feed(p,p.hand.splice(idx,1)[0]);p.hasSetFeed=true;enterMainPhase(p);
+    log(`${p.name} がエサをセット`);return broadcast();
   }
-  if(msg.action==='endTurn'){
-    advanceTurn(id); return;
-  }
-  reject(ws,'不明な操作です');
+  if(msg.action==='endTurn')return advanceTurn(seat);
+  return '不明な操作です';
 }
 function finishByTerritory(){clearTurnTimer();room.status='finished';const a=room.players[0].territory.length,b=room.players[1].territory.length;room.winner=a===b?null:(a>b?0:1);log(room.winner===null?'引き分け':`${room.players[room.winner].name} の勝利`);broadcast()}
 
@@ -253,6 +329,9 @@ function welcome(id,ws,resumed=false){
 function resetRoom(){
   clearTurnTimer();
   clearPause();
+  clearTimeout(aiTimer);
+  aiTimer=null;
+  aiSeat=null;
   endingTurn=false;
   room.players=room.players.map(({id,name})=>newPlayer(id,room.clients.has(id)?name:'プレイヤー '+(id===0?'A':'B')));
   Object.assign(room,{turn:0,firstPlayer:null,turnNumber:1,turnDeadline:0,turnLimitMs:DEFAULT_TURN_MS,status:'waiting',winner:null,log:[]});
@@ -287,7 +366,7 @@ function attach(ws,id,resumed){
   welcome(id,ws,resumed);
   if(resumed){
     log(room.players[id].name+' が再接続しました');
-    if(pause && room.clients.size===2){
+    if(pause && room.players.every(connected)){
       const remaining=pause.remaining;
       clearPause();
       scheduleTurnTimer(remaining);

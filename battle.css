@@ -42,6 +42,7 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .online .board-area {padding:18px 22px}
 .online .board-head {margin-bottom:12px}
 .online .board-tools {align-items:center}
+#aiBackBtn {padding:8px 12px;border-radius:5px;font-weight:600;font-size:12px;cursor:pointer}
 .online .side-panel {min-height:calc(100vh - 64px);padding:19px}
 .online .battle-layout {grid-template-columns:228px minmax(0,1fr) 248px}
 .online .rules-board {min-height:0}
@@ -191,6 +192,7 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
   .online .board-head {gap:6px}
   .online .board-head h2 {font-size:15px}
   .online .board-tools {gap:4px;flex-shrink:0}
+  #aiBackBtn {font-size:11px;padding:7px}
   .online #compactTimer {font-size:13px}
   .online .rules-board {padding:7px;border-width:4px}
   .online .rules-grid {grid-template-columns:60px minmax(0,1fr) minmax(0,1fr)}
@@ -240,7 +242,13 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 #opponentTime {min-width:92px;text-align:right}
 #timeMismatch {margin:10px 0 0;padding:9px 11px;border-left:3px solid #ad4b32;background:#f9e8dc;color:#863b26;font-size:12px;line-height:1.6}
 .online .lobby-ready-state {padding-top:14px;border-top:1px solid var(--line);margin:0 0 16px;font-size:11px}
-.online .lobby-start {font-family:inherit;font-size:14px;font-weight:600}
+.lobby-actions {display:flex;gap:10px}
+.online .lobby-start {flex:1;font-family:inherit;font-size:14px;font-weight:600}
+#aiBtn {
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  color:#285340;background:#e6eee5;border:1px solid #729381;box-shadow:0 3px 0 #a3b9aa;
+}
+#aiBtn:enabled:hover {background:#d7e6da}
 .online #lobbyHint {color:#5e6c66;font-size:12px}
 .lobby-disclaimer {
   margin-top:14px;padding-top:10px;border-top:1px solid var(--line);

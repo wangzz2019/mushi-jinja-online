@@ -56,6 +56,8 @@
     if($('#lobbyOverlay'))return;
     document.body.append($('#lobbyTemplate').content.cloneNode(true));
     $('#lobbyHeader').append(soundToggle);
+    $('.battle-layout').hidden=true;
+    $('.topbar').inert=true;
     const input=$('#playerName');
     input.value=playerName;
     input.oninput=()=>rememberPlayerName();
@@ -95,7 +97,8 @@
       currentDeck=saved.deleteDeck(currentDeck.id);
       updateLobby();
     };
-    $('#readyBtn').onclick=ready;
+    $('#readyBtn').onclick=()=>ready();
+    $('#aiBtn').onclick=()=>ready('ai');
   }
   function timeOption(minutes){
     return Number.isInteger(minutes)?minutes+'分':clockLabel(minutes*60000);
@@ -132,17 +135,22 @@
     setText('#deckCount','（'+decks.length+'）');
     list.disabled=prepared || !decks.length;
     $('#editDeckBtn').disabled=$('#deleteDeckBtn').disabled=prepared || !currentDeck;
-    $('#readyBtn').disabled=connectionLost || !me || prepared || currentDeck?.cardIds.length!==20;
-    setText('#readyBtn',prepared?'準備完了':'このデッキで開始準備');
+    const alone=op?.connected===false;
+    const canStart=!connectionLost && me?.connected && currentDeck?.cardIds.length===20;
+    $('#readyBtn').disabled=!canStart || prepared;
+    setText('#readyBtn',prepared?'準備完了':alone?'相手を待つ':'このデッキで開始準備');
+    $('#aiBtn').hidden=!alone;
+    $('#aiBtn').disabled=!canStart || !alone;
     $('#localWarning').hidden=saved.persistent;
     setText('#myReadyText','あなた：'+(prepared?'準備完了（'+me.cardCount+'/20）':'未準備'));
     setText('#opReadyText',op?.ready?'相手：準備完了（'+op.cardCount+'/20）':op?.connected?'相手：未準備':'相手：接続待ち');
     $('#myReadyLight').classList.toggle('ready',prepared);
     $('#opReadyLight').classList.toggle('ready',!!op?.ready);
     setText('#lobbyHint',prepared && op?.ready && state.lobby.timeMismatch?'残り時間が一致すると自動で対戦が始まります。':
-      prepared?'相手の準備完了を待っています。':
+      prepared?(alone?'相手の入室を待っています。AIとの対戦に切り替えられます。':'相手の準備完了を待っています。'):
       !currentDeck?'「＋ 新規作成」で最初のデッキを作りましょう。':
-      currentDeck.cardIds.length!==20?'デッキを編集して20枚にしてください。':'対戦に使う名前とデッキを確認してください。');
+      currentDeck.cardIds.length!==20?'デッキを編集して20枚にしてください。':
+      alone?'「AIと対戦」を押すと、選んだ制限時間ですぐに始まります。':'対戦に使う名前とデッキを確認してください。');
   }
 
   // Another tab may be preparing a separate player on the same computer.
@@ -326,19 +334,21 @@
     updateLobby();
   }
 
-  function ready(){
-    if(locked())return;
+  function ready(mode){
+    if(mode==='ai' ? state?.lobby?.opponent.connected!==false : locked())return;
     if(currentDeck?.cardIds.length!==20)return openBuilder(currentDeck);
     audio?.unlock();
     saved.selectDeck(currentDeck.id);
     rememberPlayerName(true);
-    send('ready',{cardIds:currentDeck.cardIds,deckName:currentDeck.name,name:playerName,
+    send('ready',{mode,cardIds:currentDeck.cardIds,deckName:currentDeck.name,name:playerName,
       turnMinutes:Number($('#turnMinutes').value)});
   }
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
   // completely when the match starts so a stale modal cannot cover the board.
   function closeLobby(){
     if($('#lobbyOverlay'))$('#showLog').before(soundToggle);
+    $('.battle-layout').hidden=false;
+    $('.topbar').inert=false;
     document.querySelectorAll('#lobbyOverlay,#builderOverlay').forEach(el=>el.remove());
   }
   function setText(sel,value){var el=$(sel);if(el)el.textContent=value}
@@ -654,10 +664,13 @@
     $('#summonBtn').disabled=!mainPhase || !c || c.supported===false || !!c.error;
     $('#inspectBtn').disabled=!selected;
     $('#quitBtn').disabled=connectionLost || s.paused || s.status!=='playing';
+    $('#aiBackBtn').disabled=connectionLost;
     setText('#summonBtn',c?({虫:'場に出す',術:'術を使う',強化:'強化する'}[category(c)]+' ・ '+c.playCost+(c.variableCost?'*':'')):'カードを使う');
     const reason=selectedAttacker?.skills?.find(x=>x.error)?.error;
     const hint=connectionLost?'再接続中です':s.paused?'相手の再接続を待っています':s.status==='finished'?'対戦終了':
-      s.prompt?'効果を選択してください':s.waitingForChoice?'相手が効果を選択中です':
+      s.prompt?'効果を選択してください':
+      s.aiSeat!=null && (s.waitingForChoice || s.turn===s.aiSeat)?'AIが考えています…':
+      s.waitingForChoice?'相手が効果を選択中です':
       !canAct()?'相手の操作を待っています':setPhase?'エサを1枚置くか、メインフェーズへ進めます':
       c?(c.error||(c.variableCost?'* 対象や支払い方法によりコストが変わります':c.name+' ・ '+category(c))):
       selectedAttacker?(selectedAttacker.canAttack?'「技で攻撃」または相手の虫を選択':reason||'この虫は攻撃できません'):
@@ -686,8 +699,12 @@
     if(s.paused)waitForOpponent(s);
     else hideReconnect();
     state=s;
+    const aiFinished=s.status==='finished' && s.aiSeat!=null;
+    $('#aiBackBtn').hidden=!aiFinished;
+    $('#compactTimer').hidden=aiFinished;
     const readingLog=currentDialog?.logView && dialog.open && s.status==='playing' && !s.paused && !s.prompt;
     if(!readingLog)closeDialog();
+    selected=selectedCard=selectedAttacker=null;
     if(s.status==='waiting'){stopTurnTimer();updateLobby();return}
     closeLobby();
     const me=s.you, op=s.opponent, mine=s.turn===playerId, playing=s.status==='playing';
@@ -695,9 +712,8 @@
     const no=String(s.turnNumber).padStart(2,'0');
     const result=s.winner===null?'引き分け':s.winner===playerId?'勝利！':'敗北';
     const phase=(s.phase||current.phase)==='main'?'メインフェーズ':'セットフェーズ';
-    selected=selectedCard=selectedAttacker=null;
     setText('#roomId',s.roomId);
-    setText('#opponentName',op.name);setText('#opponentProfile','対戦相手');
+    setText('#opponentName',op.name);setText('#opponentProfile',s.aiSeat!=null?'AI対戦':'対戦相手');
     setText('#opponentRole',first?'後攻':'先攻');
     setText('#playerNameDisplay',me.name);setText('#playerRoleDisplay',first?'先攻':'後攻');
     setText('#firstPlayerLabel','先攻　'+(first?me:op).name+'　／　後攻　'+(first?op:me).name);
@@ -737,6 +753,7 @@
     updateLog($('#expandedLog'),$('#dialogBody'));
   };
   $('#quitBtn').onclick=()=>openDialog({title:'降参しますか？',kind:'対戦終了',body:'<p>対戦相手の勝利になります。</p>',submit:'降参する',run:()=>transmit('surrender')});
+  $('#aiBackBtn').onclick=()=>send('returnLobby');
   $('#feedBtn').onclick=()=>{if(canAct('set')&&selectedCard)send('setFeed',{cardId:selectedCard.card_id})};
   $('#mainPhaseBtn').onclick=()=>{if(canAct('set'))send('startMain')};
   $('#summonBtn').onclick=()=>showPlay(selectedCard);
@@ -782,6 +799,7 @@
     if(state && state.status!=='waiting')controls();
     else if($('#readyBtn')){
       $('#readyBtn').disabled=true;
+      $('#aiBtn').disabled=true;
       $('#turnMinutes').disabled=true;
     }
     if(reason){
