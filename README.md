@@ -27,7 +27,7 @@
 「蟲神器」の名称、ロゴ、カード画像、イラスト、カードの記載文などに関する権利は、株式会社大創出版および各権利者に帰属します。**本プロジェクトのライセンスには、カード素材やデータベース、音声・効果音の利用許諾は含まれません。** 利用する際は、各権利者の条件と個別の許諾範囲をご確認ください。
 
 - [大創出版の二次創作・ファン活動ガイドライン](https://www.daiso-syuppan.com/public/tcg-funguide/)
-- カード情報の参照先は [蟲神器ゲート](https://bsymntn.com/cardlist) です。収録内容は[カードデータの説明（中国語）](mushi_cards/README.md)にまとめています。
+- カード情報の参照先は [蟲神器ゲート](https://bsymntn.com/cardlist) です。収録内容は[カードデータの説明](mushi_cards/README.md)にまとめています。
 - 通信ライブラリ [ws](https://github.com/websockets/ws/blob/master/LICENSE) と Google Fonts の各フォントには、それぞれのライセンスが適用されます。
 
 ## 遊び方
