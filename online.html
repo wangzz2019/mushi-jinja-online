@@ -118,7 +118,7 @@
     <div class="lobby-card" role="dialog" aria-labelledby="lobbyTitle">
       <div id="lobbyHeader"><div class="lobby-kicker">MUSHI JINJA / ONLINE</div></div>
       <h2 id="lobbyTitle">デッキを選んで対戦準備</h2>
-      <p class="lobby-lead">プレイヤー名と20枚のデッキを選びます。2人とも準備ができると対戦が始まります。</p>
+      <p class="lobby-lead">プレイヤー名と20枚のデッキを選び、1ターンの制限時間を相手とそろえてください。</p>
       <div class="lobby-section">
         <div class="lobby-section-head">
           <label for="playerName">プレイヤー名</label>
@@ -140,6 +140,14 @@
           <select id="deckSelect"></select>
           <button class="secondary-btn" id="editDeckBtn">デッキを編集</button>
         </div>
+      </div>
+      <div class="lobby-section">
+        <div class="lobby-time">
+          <label for="turnMinutes">残り時間<span>（1ターンあたり）</span></label>
+          <select id="turnMinutes" aria-describedby="opponentTime" disabled></select>
+          <span id="opponentTime">相手：接続待ち</span>
+        </div>
+        <p id="timeMismatch" role="alert" hidden>残り時間の設定が異なります。2人とも同じ時間を選んでください。</p>
       </div>
       <p id="localWarning" role="alert" hidden>ブラウザに保存できません。このページを閉じると変更が失われます。</p>
       <div class="lobby-ready-state">

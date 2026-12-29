@@ -33,6 +33,7 @@
   if(audio)document.addEventListener('click',()=>state?.status==='playing'?audio.unlock():audio.resume(),true);
   syncSoundButton();
   let playerName=saved.lastName(),currentDeck=saved.selectedDeck();
+  let pendingMinutes=null;
   // The editor has its own draft. Lobby messages may arrive while it is open.
   let editingDeck=null,deckIds=[];
 
@@ -83,6 +84,10 @@
       saved.selectDeck(currentDeck?.id);
       updateLobby();
     };
+    $('#turnMinutes').onchange=function(){
+      pendingMinutes=Number(this.value);
+      send('setTurnMinutes',{turnMinutes:pendingMinutes});
+    };
     $('#newDeckBtn').onclick=()=>openBuilder(null);
     $('#editDeckBtn').onclick=()=>openBuilder(currentDeck);
     $('#deleteDeckBtn').onclick=()=>{
@@ -92,11 +97,27 @@
     };
     $('#readyBtn').onclick=ready;
   }
+  function timeOption(minutes){
+    return Number.isInteger(minutes)?minutes+'分':clockLabel(minutes*60000);
+  }
+  function updateTurnSetting(me,op){
+    const select=$('#turnMinutes'), options=state?.lobby?.turnMinuteOptions;
+    if(options && !select.childElementCount){
+      select.replaceChildren(...options.map(n=>new Option(timeOption(n),String(n))));
+    }
+    // A peer's update can arrive while our own selection is still in flight.
+    if(me?.turnMinutes===pendingMinutes)pendingMinutes=null;
+    if(me)select.value=String(pendingMinutes??me.turnMinutes);
+    select.disabled=connectionLost || !options;
+    setText('#opponentTime',op?.connected?'相手：'+timeOption(op.turnMinutes):'相手：接続待ち');
+    $('#timeMismatch').hidden=!state?.lobby?.timeMismatch;
+  }
   function updateLobby(){
     if(resumeToken || (state && state.status!=='waiting'))return;
     lobby();
     const names=saved.names(), decks=saved.decks();
     const me=state?.lobby?.you,op=state?.lobby?.opponent,prepared=locked();
+    updateTurnSetting(me,op);
     if(!prepared)currentDeck=decks.find(d=>d.id===currentDeck?.id)||saved.selectedDeck();
     const selector=$('#playerSelect');
     selector.replaceChildren(new Option('保存した名前（'+names.length+'）',''),...names.map(name=>new Option(name,name)));
@@ -111,13 +132,15 @@
     setText('#deckCount','（'+decks.length+'）');
     list.disabled=prepared || !decks.length;
     $('#editDeckBtn').disabled=$('#deleteDeckBtn').disabled=prepared || !currentDeck;
-    $('#readyBtn').disabled=connectionLost || prepared || currentDeck?.cardIds.length!==20;
+    $('#readyBtn').disabled=connectionLost || !me || prepared || currentDeck?.cardIds.length!==20;
+    setText('#readyBtn',prepared?'準備完了':'このデッキで開始準備');
     $('#localWarning').hidden=saved.persistent;
     setText('#myReadyText','あなた：'+(prepared?'準備完了（'+me.cardCount+'/20）':'未準備'));
-    setText('#opReadyText',op?.ready?'相手：準備完了（'+op.cardCount+'/20）':'相手：接続待ち / 未準備');
+    setText('#opReadyText',op?.ready?'相手：準備完了（'+op.cardCount+'/20）':op?.connected?'相手：未準備':'相手：接続待ち');
     $('#myReadyLight').classList.toggle('ready',prepared);
     $('#opReadyLight').classList.toggle('ready',!!op?.ready);
-    setText('#lobbyHint',prepared?'相手の準備完了を待っています。':
+    setText('#lobbyHint',prepared && op?.ready && state.lobby.timeMismatch?'残り時間が一致すると自動で対戦が始まります。':
+      prepared?'相手の準備完了を待っています。':
       !currentDeck?'「＋ 新規作成」で最初のデッキを作りましょう。':
       currentDeck.cardIds.length!==20?'デッキを編集して20枚にしてください。':'対戦に使う名前とデッキを確認してください。');
   }
@@ -308,7 +331,8 @@
     audio?.unlock();
     saved.selectDeck(currentDeck.id);
     rememberPlayerName(true);
-    send('ready',{cardIds:currentDeck.cardIds,deckName:currentDeck.name,name:playerName});
+    send('ready',{cardIds:currentDeck.cardIds,deckName:currentDeck.name,name:playerName,
+      turnMinutes:Number($('#turnMinutes').value)});
   }
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
   // completely when the match starts so a stale modal cannot cover the board.
@@ -753,7 +777,10 @@
     closeDialog();
     stopTurnTimer();
     if(state && state.status!=='waiting')controls();
-    else if($('#readyBtn'))$('#readyBtn').disabled=true;
+    else if($('#readyBtn')){
+      $('#readyBtn').disabled=true;
+      $('#turnMinutes').disabled=true;
+    }
     if(reason){
       stopped=true;
       rememberMatch(null);
@@ -790,6 +817,7 @@
       if(m.type==='welcome'){
         playerId=m.playerId;
         seatToken=m.resumeToken;
+        pendingMinutes=null;
       }else if(m.type==='state'||m.type==='match_started'){
         attempts=0;
         render(m.state);

@@ -14,7 +14,7 @@ for (const c of catalog) {
 }
 cardIds[14] = id('ラミーカミキリ'); // First territory card with the deterministic shuffle.
 
-async function match(t, {turn = 120000, grace = 10000} = {}) {
+async function lobby(t, {turn = 120000, grace = 10000} = {}) {
   const server = spawn(process.execPath, ['-e', "Math.random=()=>0.999999;require('./server')"], {
     cwd: require('node:path').join(__dirname, '..'),
     env: {...process.env, PORT: '0', TURN_LIMIT_MS: String(turn), RECONNECT_GRACE_MS: String(grace)}
@@ -31,12 +31,13 @@ async function match(t, {turn = 120000, grace = 10000} = {}) {
     const messages = WebSocket.createWebSocketStream(ws, {readableObjectMode: true})[Symbol.asyncIterator]();
     const send = (action, data) => ws.send(JSON.stringify({action, ...data}));
     if (token) ws.once('open', () => send('resume', {token}));
+    let starts = 0;
     async function next(type = 'state') {
       for (;;) {
         const {value, done} = await messages.next();
         assert.equal(done, false, 'socket closed while waiting for ' + type);
         const m = JSON.parse(value);
-        if (m.type === 'match_started' && type === 'state') continue;
+        if (m.type === 'match_started' && type === 'state') { starts++; continue; }
         assert.equal(m.type, type, m.message);
         return type === 'state' ? m.state : m;
       }
@@ -52,21 +53,84 @@ async function match(t, {turn = 120000, grace = 10000} = {}) {
     const state = await next();
     assert.equal(welcome.playerId, state.you.id);
     assert.equal(state.opponent.hand, undefined);
-    return {ws, closed, send, next, token: welcome.resumeToken, state};
+    return {ws, closed, send, next, token: welcome.resumeToken, state, get starts() { return starts; }};
   }
 
   const a = await connect(), b = await connect();
-  await a.next();
+  a.state = await a.next();
   assert.notEqual(a.token, b.token);
   async function play(who, action, data) {
     who.send(action, data);
     [a.state, b.state] = await Promise.all([a.next(), b.next()]);
   }
+  return {a, b, connect, play};
+}
+
+async function match(t, options) {
+  const {a, b, connect, play} = await lobby(t, options);
   await play(a, 'ready', {cardIds, name: 'あお'});
   await play(b, 'ready', {cardIds, name: 'あか'});
   assert.equal(b.state.turn, 1);
   return {a, b, connect, play};
 }
+
+test('both players must agree on the clock before dealing, including after both are ready', {timeout: 10000}, async t => {
+  const {a, b, connect, play} = await lobby(t);
+  await play(a, 'ready', {cardIds, turnMinutes: 3});
+  await play(b, 'setTurnMinutes', {turnMinutes: 3});
+  assert.equal(a.state.lobby.timeMismatch, false);
+  assert.equal(a.state.status, 'waiting'); // Only A is ready.
+  await play(b, 'ready', {cardIds, turnMinutes: 5});
+  for (const [client, own, other] of [[a, 3, 5], [b, 5, 3]]) {
+    const {state} = client;
+    assert.equal(client.starts, 0);
+    assert.equal(state.status, 'waiting');
+    assert.equal(state.turnDeadline, 0);
+    assert.equal(state.you.hand.length, 0);
+    assert.ok(state.lobby.you.ready && state.lobby.opponent.ready);
+    assert.equal(state.lobby.timeMismatch, true);
+    assert.equal(state.lobby.you.turnMinutes, own);
+    assert.equal(state.lobby.opponent.turnMinutes, other);
+  }
+
+  await play(a, 'setTurnMinutes', {turnMinutes: 5});
+  function checkTurn(number) {
+    for (const {state, starts} of [a, b]) {
+      assert.equal(starts, 1);
+      assert.equal(state.status, 'playing');
+      assert.equal(state.lobby.timeMismatch, false);
+      assert.equal(state.turnNumber, number);
+      assert.equal(state.turnLimitMs, 300000);
+      assert.ok(state.turnRemainingMs > 299000 && state.turnRemainingMs <= 300000);
+    }
+  }
+  checkTurn(1);
+  b.send('setTurnMinutes', {turnMinutes: 1});
+  await b.next('error');
+  await play(b, 'endTurn');
+  checkTurn(2);
+  a.ws.close();
+  const paused = await b.next();
+  const back = await connect(a.token);
+  assert.equal(back.state.turnLimitMs, 300000);
+  assert.ok(back.state.turnRemainingMs <= paused.turnRemainingMs);
+});
+
+test('invalid time choices cannot ready a seat or change the two-minute default', {timeout: 10000}, async t => {
+  const {a, b, play} = await lobby(t);
+  for (const turnMinutes of [0, 2.5, '2', 11, null]) {
+    a.send('setTurnMinutes', {turnMinutes});
+    await a.next('error');
+    a.send('ready', {cardIds, turnMinutes});
+    await a.next('error');
+  }
+  await play(b, 'ready', {cardIds});
+  assert.equal(a.state.lobby.you.ready, false);
+  assert.equal(a.state.lobby.you.turnMinutes, 2);
+  await play(a, 'ready', {cardIds});
+  assert.equal(a.state.status, 'playing');
+  assert.equal(b.state.turnLimitMs, 120000);
+});
 
 test('only the original seat resumes a pending territory reaction, with no extra draw or attack', {timeout: 10000}, async t => {
   const {a, b, connect, play} = await match(t);

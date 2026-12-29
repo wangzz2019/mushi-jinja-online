@@ -6,7 +6,15 @@ const { WebSocketServer } = require('ws');
 const { createEngine } = require('./battle-engine');
 
 const PORT = Number(process.env.PORT || 4173);
-const TURN_LIMIT_MS = Number(process.env.TURN_LIMIT_MS || 120000);
+const MINUTE_MS = 60000;
+const DEFAULT_TURN_MS = Number(process.env.TURN_LIMIT_MS || 2 * MINUTE_MS);
+if (!Number.isSafeInteger(DEFAULT_TURN_MS) || DEFAULT_TURN_MS < 1 || DEFAULT_TURN_MS > 2147483647) {
+  throw new Error('TURN_LIMIT_MS must be a positive timer duration in milliseconds');
+}
+const DEFAULT_MINUTES = DEFAULT_TURN_MS / MINUTE_MS;
+const TURN_MINUTES = Array.from({length:10}, (_,i)=>i+1);
+// Keep an explicitly configured host default, including shorter test clocks.
+if (!TURN_MINUTES.includes(DEFAULT_MINUTES)) TURN_MINUTES.push(DEFAULT_MINUTES);
 const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS || 180000);
 if (!Number.isSafeInteger(RECONNECT_GRACE_MS) || RECONNECT_GRACE_MS < 1 || RECONNECT_GRACE_MS > 2147483647) {
   throw new Error('RECONNECT_GRACE_MS must be a positive timer duration in milliseconds');
@@ -18,7 +26,7 @@ const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'mushi_cards', 'cards
 const cards = new Map(catalog.map(card => [card.card_id, card]));
 
 function newPlayer(id, name) {
-  return { id, name, deck: [], hand: [], field: [], feed: [], discard: [], territory: [], energy: 0, phase:'set', hasSetFeed:false, deckName:'', deckIds:[], ready:false };
+  return { id, name, deck: [], hand: [], field: [], feed: [], discard: [], territory: [], energy: 0, phase:'set', hasSetFeed:false, deckName:'', deckIds:[], ready:false, turnMinutes:DEFAULT_MINUTES };
 }
 function deckProblem(ids){
   if(!Array.isArray(ids) || ids.length!==20) return 'デッキは20枚必要です';
@@ -31,7 +39,7 @@ function validDeck(ids){ return deckProblem(ids)===null; }
 function shuffled(ids){ const a=[...ids]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
 function preparePlayer(p){ const deck=shuffled(p.deckIds); p.deck=deck; p.hand=p.deck.splice(0,4); p.field=[]; p.feed=[]; p.discard=[]; p.territory=Array.from({length:6},()=>p.deck.pop()); p.energy=0; p.phase='set'; p.hasSetFeed=false; }
 
-const room = { roomId:'R-0917', clients: new Map(), players: [newPlayer(0,'プレイヤー A'),newPlayer(1,'プレイヤー B')], turn: 0, firstPlayer: null, turnNumber: 1, turnDeadline: 0, status:'waiting', winner:null, log:[] };
+const room = { roomId:'R-0917', clients: new Map(), players: [newPlayer(0,'プレイヤー A'),newPlayer(1,'プレイヤー B')], turn: 0, firstPlayer: null, turnNumber: 1, turnDeadline: 0, turnLimitMs:DEFAULT_TURN_MS, status:'waiting', winner:null, log:[] };
 let battle=createEngine(room,cards,log);
 let turnTimer=null, endingTurn=false;
 // Seat credentials are private. Do not include them in shared snapshots or logs.
@@ -43,18 +51,23 @@ function log(message) {
   if(room.log.length>LOG_LIMIT) room.log.length=LOG_LIMIT;
 }
 function playerFor(ws) { for (const [id, client] of room.clients) if (client===ws) return id; return null; }
+function timeMismatch(){
+  return room.clients.size===2 && room.players[0].turnMinutes!==room.players[1].turnMinutes;
+}
 function stateFor(viewer) {
   const me = room.players[viewer]; const other = room.players[viewer===0?1:0];
   const now=Date.now();
-  const lobbyPlayer=p=>({deckName:p.deckName,cardCount:p.deckIds.length,ready:p.ready});
+  const lobbyPlayer=p=>({deckName:p.deckName,cardCount:p.deckIds.length,ready:p.ready,
+    connected:room.clients.has(p.id),turnMinutes:p.turnMinutes});
   return {
     status:room.status, roomId:room.roomId, turn:room.turn, activePlayerId:room.turn,
     firstPlayerId:room.firstPlayer, firstPlayerName:room.players[room.firstPlayer]?.name??null,
     turnNumber:room.turnNumber, phase:room.players[room.turn].phase, serverNow:now,
     paused:!!pause, reconnectDeadline:pause?.deadline ?? 0,
     turnRemainingMs:pause?.remaining ?? (room.status==='playing' ? Math.max(0,room.turnDeadline-now) : 0),
-    turnDeadline:room.turnDeadline, turnLimitMs:TURN_LIMIT_MS, winner:room.winner,
-    lobby:{you:lobbyPlayer(me),opponent:lobbyPlayer(other)}, log:room.log,
+    turnDeadline:room.turnDeadline, turnLimitMs:room.turnLimitMs, winner:room.winner,
+    lobby:{you:lobbyPlayer(me),opponent:lobbyPlayer(other),timeMismatch:timeMismatch(),
+      turnMinuteOptions:room.status==='waiting'?TURN_MINUTES:undefined}, log:room.log,
     you:battle.view(me,true), opponent:battle.view(other,false), ...battle.pending(viewer)
   };
 }
@@ -65,7 +78,7 @@ function current(ws) { const id=playerFor(ws); if (id===null) return null; if (r
 function cardIn(hand,id){return hand.findIndex(x=>x===id)}
 function afterAction(message){log(message);broadcast()}
 function clearTurnTimer(){if(turnTimer){clearTimeout(turnTimer);turnTimer=null}}
-function scheduleTurnTimer(duration=TURN_LIMIT_MS){
+function scheduleTurnTimer(duration=room.turnLimitMs){
   clearTurnTimer();
   if(room.status!=='playing') return;
   const expectedTurn=room.turn, expectedTurnNumber=room.turnNumber;
@@ -110,9 +123,10 @@ function advanceTurn(playerId,timedOut=false){
 }
 function startIfReady(){
   const allReady=room.players.every(p=>p.ready);
-  const canStart=room.clients.size===2 && room.status==='waiting' && allReady;
-  console.log(`[match] clients=${room.clients.size} ready=${room.players.map(p=>p.ready).join(',')} decks=${room.players.map(p=>p.deckIds.length).join(',')} canStart=${canStart}`);
+  const canStart=room.clients.size===2 && room.status==='waiting' && allReady && !timeMismatch();
+  console.log(`[match] clients=${room.clients.size} ready=${room.players.map(p=>p.ready).join(',')} decks=${room.players.map(p=>p.deckIds.length).join(',')} minutes=${room.players.map(p=>p.turnMinutes).join(',')} canStart=${canStart}`);
   if(!canStart) return false;
+  room.turnLimitMs=Math.round(room.players[0].turnMinutes * MINUTE_MS);
   room.players.forEach(preparePlayer); room.status='playing'; room.firstPlayer=Math.random()<0.5?0:1; room.turn=room.firstPlayer; room.turnNumber=1;
   room.players.forEach(p=>{p.energy=0;p.phase='set';p.hasSetFeed=false;});
   scheduleTurnTimer();
@@ -132,6 +146,14 @@ function onAction(ws,msg){
     }
     return;
   }
+  if(msg.action==='setTurnMinutes'){
+    if(room.status!=='waiting')return reject(ws,'対戦開始後は残り時間を変更できません');
+    if(!TURN_MINUTES.includes(msg.turnMinutes))return reject(ws,'残り時間を選択肢から選んでください');
+    room.players[seat].turnMinutes=msg.turnMinutes;
+    // Leave readiness intact so either player can resolve a mismatch.
+    if(!startIfReady())broadcast();
+    return;
+  }
   if(msg.action==='setDeck'){
     if(seat===null || room.status!=='waiting'){reject(ws,'デッキを変更できるタイミングではありません');return;}
     if(!validDeck(msg.cardIds)){reject(ws,'デッキは有効なカード20枚で、同じカードは2枚までです');return;}
@@ -142,6 +164,8 @@ function onAction(ws,msg){
     if(seat===null){reject(ws,'準備完了にできるタイミングではありません');return;}
     if(room.status==='playing'){ send(ws,'match_started',{state:stateFor(seat)}); return; }
     if(room.status!=='waiting'){reject(ws,'準備完了にできるタイミングではありません');return;}
+    const minutes=msg.turnMinutes===undefined?room.players[seat].turnMinutes:msg.turnMinutes;
+    if(!TURN_MINUTES.includes(minutes))return reject(ws,'残り時間を選択肢から選んでください');
     if(typeof msg.name==='string' && msg.name.trim()) room.players[seat].name=msg.name.trim().slice(0,16);
     if(Array.isArray(msg.cardIds)){
       const submittedProblem=deckProblem(msg.cardIds);
@@ -150,6 +174,7 @@ function onAction(ws,msg){
     }
     const problem=deckProblem(room.players[seat].deckIds);
     if(problem){ console.log(`[ready] ${room.players[seat].name} rejected: ${problem}`); reject(ws,problem); return; }
+    room.players[seat].turnMinutes=minutes;
     room.players[seat].ready=true; log(`${room.players[seat].name} が準備完了`); if(!startIfReady()) broadcast(); return;
   }
   if(msg.action==='unready'){
@@ -230,7 +255,7 @@ function resetRoom(){
   clearPause();
   endingTurn=false;
   room.players=room.players.map(({id,name})=>newPlayer(id,room.clients.has(id)?name:'プレイヤー '+(id===0?'A':'B')));
-  Object.assign(room,{turn:0,firstPlayer:null,turnNumber:1,turnDeadline:0,status:'waiting',winner:null,log:[]});
+  Object.assign(room,{turn:0,firstPlayer:null,turnNumber:1,turnDeadline:0,turnLimitMs:DEFAULT_TURN_MS,status:'waiting',winner:null,log:[]});
   battle=createEngine(room,cards,log);
   resumeTokens.clear();
   for(const [id,ws] of room.clients)welcome(id,ws);

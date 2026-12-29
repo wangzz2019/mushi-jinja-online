@@ -233,6 +233,12 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .online .lobby-deck-row button,.online .deck-save-actions .secondary-btn {background:#e6eee5;border:1px solid #a3b9aa;color:#285340;cursor:pointer}
 .online .lobby-deck-row button:enabled:hover,.online .deck-save-actions .secondary-btn:hover {background:#d7e6da}
 .online .lobby-section :disabled {opacity:.5;cursor:not-allowed}
+.lobby-time {display:grid;grid-template-columns:auto minmax(78px,1fr) auto;align-items:center;gap:12px}
+.lobby-time label {font-size:14px;font-weight:600}
+.lobby-time label span,#opponentTime {font-size:12px;color:#52635a;font-weight:400}
+#turnMinutes {min-width:0;height:38px;padding:0 10px;background:#fffdf9;color:var(--ink);border:1px solid #cac8bc;border-radius:5px;font:inherit;font-size:14px;cursor:pointer}
+#opponentTime {min-width:92px;text-align:right}
+#timeMismatch {margin:10px 0 0;padding:9px 11px;border-left:3px solid #ad4b32;background:#f9e8dc;color:#863b26;font-size:12px;line-height:1.6}
 .online .lobby-ready-state {padding-top:14px;border-top:1px solid var(--line);margin:0 0 16px;font-size:11px}
 .online .lobby-start {font-family:inherit;font-size:14px;font-weight:600}
 .online #lobbyHint {color:#5e6c66;font-size:12px}
@@ -248,6 +254,11 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
   .online .lobby-deck-row {grid-template-columns:minmax(0,1fr) 93px}
   .online .lobby-deck-row button {font-size:12px}
   .online .lobby-deck-row :is(input,select) {font-size:16px}
+  .lobby-time {gap:6px}
+  .lobby-time label {font-size:12px}
+  .lobby-time label span {display:block;font-size:10px}
+  #turnMinutes {font-size:16px}
+  #opponentTime {min-width:0;font-size:11px}
   .online .deck-save-actions {grid-row:1;grid-column:3}
   .online .deck-save-actions button {padding:9px 6px;font-size:11px}
 }
