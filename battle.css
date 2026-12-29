@@ -242,6 +242,10 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .online .lobby-ready-state {padding-top:14px;border-top:1px solid var(--line);margin:0 0 16px;font-size:11px}
 .online .lobby-start {font-family:inherit;font-size:14px;font-weight:600}
 .online #lobbyHint {color:#5e6c66;font-size:12px}
+.lobby-disclaimer {
+  margin-top:14px;padding-top:10px;border-top:1px solid var(--line);
+  color:#536461;font-size:12px;line-height:1.6;text-wrap:balance;
+}
 #localWarning {color:#9b4434;font-size:12px;margin-bottom:10px}
 .deck-save-actions {display:flex;gap:6px}
 .online .deck-save-actions button {flex:1;border-radius:5px;white-space:nowrap;padding:11px 4px;font:inherit;font-size:12px;cursor:pointer}
