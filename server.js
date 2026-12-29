@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
 const { createEngine } = require('./battle-engine');
+const { createImageCache } = require('./card-image-cache');
 
 const PORT = Number(process.env.PORT || 4173);
 const MINUTE_MS = 60000;
@@ -216,7 +217,37 @@ function onAction(ws,msg){
 }
 function finishByTerritory(){clearTurnTimer();room.status='finished';const a=room.players[0].territory.length,b=room.players[1].territory.length;room.winner=a===b?null:(a>b?0:1);log(room.winner===null?'引き分け':`${room.players[room.winner].name} の勝利`);broadcast()}
 
-const server=http.createServer((req,res)=>{let reqPath=decodeURIComponent(req.url.split('?')[0]);if(reqPath==='/')reqPath='/online.html';const file=path.normalize(path.join(ROOT,reqPath));if(!file.startsWith(ROOT)){res.writeHead(403);return res.end('Forbidden')}fs.readFile(file,(err,data)=>{if(err){res.writeHead(404);return res.end('Not found')}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(data)})});
+const importImage = createImageCache(ROOT, process.env.MUSHI_IMAGE_SOURCE);
+const server=http.createServer(async (req,res)=>{
+  let route;
+  try {
+    route=decodeURIComponent(req.url.split('?')[0]);
+    if(route.includes('\0')) throw new Error();
+  } catch {
+    res.writeHead(400);
+    return res.end('Bad request');
+  }
+  const file=path.join(ROOT,route==='/' ? 'online.html' : route);
+  if(!file.startsWith(ROOT+path.sep)){
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+  let data;
+  try {
+    data=await fs.promises.readFile(file);
+  } catch (err) {
+    const match=/^\/mushi_cards\/images\/([A-F0-9]{32})\.png$/.exec(route);
+    if(err.code==='ENOENT' && req.method==='GET' && match && cards.has(match[1])){
+      data=await importImage(match[1]);
+    }
+    if(!data){
+      res.writeHead(404);
+      return res.end('Not found');
+    }
+  }
+  res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});
+  res.end(data);
+});
 const wss=new WebSocketServer({server});
 function clearPause(){
   if(pause)clearTimeout(pause.timer);
