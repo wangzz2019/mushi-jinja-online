@@ -1,4 +1,6 @@
 /* Online board, with independent, fully visible units and equipment. */
+/* Keep a horizontal swipe at the end of the hand from navigating away. */
+html.match-active, html.match-active body, html.match-active .hand {overscroll-behavior-x:none}
 .online { font-family:'DM Mono', 'Yu Gothic UI', Meiryo, sans-serif; }
 .online [hidden] {display:none!important}
 .online button {font-family:inherit}

@@ -622,7 +622,18 @@
       '<p class="panel-heading">カード詳細</p><p class="panel-tip">手札や場のカードを選ぶと、技や効果、強化の内容を確認できます。</p>'+
       '<div class="tip-box"><div><b>色の相性</b><p>赤 → 緑　緑 → 青　青 → 赤</p><p>相手の弱点を突くとダメージは2倍です。</p></div></div>';
   }
+  // Leaving the page disconnects the socket and forfeits a live match.
+  function confirmMatchExit(event){
+    event.preventDefault();
+    event.returnValue=true;
+  }
+  function protectMatch(active){
+    document.documentElement.classList.toggle('match-active',active);
+    if(active)window.addEventListener('beforeunload',confirmMatchExit);
+    else window.removeEventListener('beforeunload',confirmMatchExit);
+  }
   function render(s){
+    if(state?.status!==s.status)protectMatch(s.status==='playing' && !connectionLost);
     audio?.update(state,s);
     state=s;
     const readingLog=currentDialog?.logView && dialog.open && s.status==='playing' && !s.prompt;
@@ -701,6 +712,7 @@
       }
     };
     ws.onclose=()=>{
+      protectMatch(false);
       connectionLost=true;closeDialog();stopTurnTimer();
       setText('#networkStatus','切断');setText('#lobbyHint','接続が切れました。ページを再読み込みしてください。');
       if(state&&state.status!=='waiting')controls();
