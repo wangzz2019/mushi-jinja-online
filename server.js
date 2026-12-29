@@ -1,4 +1,5 @@
 const http = require('http');
+const { randomBytes } = require('node:crypto');
 const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
@@ -6,6 +7,10 @@ const { createEngine } = require('./battle-engine');
 
 const PORT = Number(process.env.PORT || 4173);
 const TURN_LIMIT_MS = Number(process.env.TURN_LIMIT_MS || 120000);
+const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS || 180000);
+if (!Number.isSafeInteger(RECONNECT_GRACE_MS) || RECONNECT_GRACE_MS < 1 || RECONNECT_GRACE_MS > 2147483647) {
+  throw new Error('RECONNECT_GRACE_MS must be a positive timer duration in milliseconds');
+}
 const LOG_LIMIT = 300;
 const ROOT = __dirname;
 const MIME = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.mp3':'audio/mpeg'};
@@ -29,6 +34,9 @@ function preparePlayer(p){ const deck=shuffled(p.deckIds); p.deck=deck; p.hand=p
 const room = { roomId:'R-0917', clients: new Map(), players: [newPlayer(0,'プレイヤー A'),newPlayer(1,'プレイヤー B')], turn: 0, firstPlayer: null, turnNumber: 1, turnDeadline: 0, status:'waiting', winner:null, log:[] };
 let battle=createEngine(room,cards,log);
 let turnTimer=null, endingTurn=false;
+// Seat credentials are private. Do not include them in shared snapshots or logs.
+const resumeTokens = new Map();
+let pause = null;
 let logSequence=0;
 function log(message) {
   room.log.unshift({id:++logSequence,time:new Date().toLocaleTimeString('ja-JP',{hour12:false}),message});
@@ -37,11 +45,14 @@ function log(message) {
 function playerFor(ws) { for (const [id, client] of room.clients) if (client===ws) return id; return null; }
 function stateFor(viewer) {
   const me = room.players[viewer]; const other = room.players[viewer===0?1:0];
+  const now=Date.now();
   const lobbyPlayer=p=>({deckName:p.deckName,cardCount:p.deckIds.length,ready:p.ready});
   return {
     status:room.status, roomId:room.roomId, turn:room.turn, activePlayerId:room.turn,
     firstPlayerId:room.firstPlayer, firstPlayerName:room.players[room.firstPlayer]?.name??null,
-    turnNumber:room.turnNumber, phase:room.players[room.turn].phase, serverNow:Date.now(),
+    turnNumber:room.turnNumber, phase:room.players[room.turn].phase, serverNow:now,
+    paused:!!pause, reconnectDeadline:pause?.deadline ?? 0,
+    turnRemainingMs:pause?.remaining ?? (room.status==='playing' ? Math.max(0,room.turnDeadline-now) : 0),
     turnDeadline:room.turnDeadline, turnLimitMs:TURN_LIMIT_MS, winner:room.winner,
     lobby:{you:lobbyPlayer(me),opponent:lobbyPlayer(other)}, log:room.log,
     you:battle.view(me,true), opponent:battle.view(other,false), ...battle.pending(viewer)
@@ -54,15 +65,15 @@ function current(ws) { const id=playerFor(ws); if (id===null) return null; if (r
 function cardIn(hand,id){return hand.findIndex(x=>x===id)}
 function afterAction(message){log(message);broadcast()}
 function clearTurnTimer(){if(turnTimer){clearTimeout(turnTimer);turnTimer=null}}
-function scheduleTurnTimer(){
+function scheduleTurnTimer(duration=TURN_LIMIT_MS){
   clearTurnTimer();
   if(room.status!=='playing') return;
   const expectedTurn=room.turn, expectedTurnNumber=room.turnNumber;
-  room.turnDeadline=Date.now()+TURN_LIMIT_MS;
+  room.turnDeadline=Date.now()+duration;
   turnTimer=setTimeout(()=>{
-    if(room.status!=='playing'||room.turn!==expectedTurn||room.turnNumber!==expectedTurnNumber) return;
+    if(pause||room.status!=='playing'||room.turn!==expectedTurn||room.turnNumber!==expectedTurnNumber) return;
     advanceTurn(expectedTurn,true);
-  },TURN_LIMIT_MS);
+  },duration);
 }
 function enterMainPhase(p){p.phase='main';p.energy=p.feed.length}
 function beginTurn(playerId){
@@ -110,8 +121,11 @@ function startIfReady(){
 }
 function onAction(ws,msg){
   const seat=playerFor(ws);
+  if(seat===null)return;
+  if(pause)return reject(ws,'再接続を待っているため、対戦を一時停止しています');
   if(msg.action==='join'){
-    if(seat!==null && typeof msg.name==='string' && msg.name.trim()){
+    if(room.status!=='waiting')return;
+    if(typeof msg.name==='string' && msg.name.trim()){
       room.players[seat].name=msg.name.trim().slice(0,16);
       log(`${room.players[seat].name} が入室`);
       broadcast();
@@ -179,42 +193,128 @@ function finishByTerritory(){clearTurnTimer();room.status='finished';const a=roo
 
 const server=http.createServer((req,res)=>{let reqPath=decodeURIComponent(req.url.split('?')[0]);if(reqPath==='/')reqPath='/online.html';const file=path.normalize(path.join(ROOT,reqPath));if(!file.startsWith(ROOT)){res.writeHead(403);return res.end('Forbidden')}fs.readFile(file,(err,data)=>{if(err){res.writeHead(404);return res.end('Not found')}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(data)})});
 const wss=new WebSocketServer({server});
-// Keep the result visible to the remaining player. Reuse the room once a
-// new peer arrives, with fresh seats and no outstanding effects or old hands.
+function clearPause(){
+  if(pause)clearTimeout(pause.timer);
+  pause=null;
+}
+function pauseMatch(id){
+  // The first disconnect starts one shared grace period, even if both leave.
+  if(!pause){
+    const now=Date.now();
+    clearTurnTimer();
+    pause={
+      remaining:Math.max(0,room.turnDeadline-now),
+      deadline:now+RECONNECT_GRACE_MS,
+      timer:setTimeout(expirePause,RECONNECT_GRACE_MS)
+    };
+    room.turnDeadline=0;
+  }
+  log(room.players[id].name+' の接続が切れました。対戦を一時停止します');
+  broadcast();
+}
+function expirePause(){
+  if(!pause)return;
+  clearPause();
+  if(!room.clients.size)return resetRoom();
+  room.status='finished';
+  room.winner=room.clients.keys().next().value;
+  log('再接続の制限時間を過ぎました。'+room.players[room.winner].name+' の勝利');
+  broadcast();
+}
+function welcome(id,ws,resumed=false){
+  if(!resumed)resumeTokens.set(id,randomBytes(32).toString('hex'));
+  send(ws,'welcome',{playerId:id,seat:id,roomId:room.roomId,resumeToken:resumeTokens.get(id),resumed});
+}
 function resetRoom(){
   clearTurnTimer();
+  clearPause();
   endingTurn=false;
   room.players=room.players.map(({id,name})=>newPlayer(id,room.clients.has(id)?name:'プレイヤー '+(id===0?'A':'B')));
   Object.assign(room,{turn:0,firstPlayer:null,turnNumber:1,turnDeadline:0,status:'waiting',winner:null,log:[]});
   battle=createEngine(room,cards,log);
+  resumeTokens.clear();
+  for(const [id,ws] of room.clients)welcome(id,ws);
 }
-wss.on('connection',ws=>{
-  if(room.clients.size>=2){
-    send(ws,'error',{message:'このルームは満員です'});
-    ws.close();
-    return;
-  }
-  if(room.status==='finished') resetRoom();
-  const id=[0,1].find(i=>!room.clients.has(i));
+function refuse(ws,message){
+  send(ws,'error',{message});
+  ws.close(4003);
+}
+function attach(ws,id,resumed){
+  // A reload may reach us before the old tab's close event. Only the
+  // newest socket for a seat may submit moves or signal a disconnect.
+  const previous=room.clients.get(id);
   room.clients.set(id,ws);
-  room.players[id]=newPlayer(id,'プレイヤー '+(id===0?'A':'B'));
-  send(ws,'welcome',{playerId:id,seat:id,roomId:room.roomId});
-  log(room.players[id].name+' が入室');
-  broadcast();
+  if(previous)previous.close(4001);
   ws.on('message',raw=>{
+    if(room.clients.get(id)!==ws)return;
     try { onAction(ws,JSON.parse(raw)); }
     catch(e) { console.error('[action]',e); reject(ws,'メッセージを処理できませんでした'); }
   });
   ws.on('close',()=>{
+    if(room.clients.get(id)!==ws)return;
     room.clients.delete(id);
-    if(!room.clients.size) return resetRoom();
+    if(room.status==='playing')return pauseMatch(id);
+    resumeTokens.delete(id);
+    if(!room.clients.size)return resetRoom();
     room.players[id].ready=false;
-    if(room.status==='playing'){
-      room.status='finished';
-      room.winner=1-id;
-      log(room.players[room.winner].name+' の勝利。相手が退出しました');
-    }
     broadcast();
   });
+  welcome(id,ws,resumed);
+  if(resumed){
+    log(room.players[id].name+' が再接続しました');
+    if(pause && room.clients.size===2){
+      const remaining=pause.remaining;
+      clearPause();
+      scheduleTurnTimer(remaining);
+      log('対戦を再開します');
+    }
+  }else{
+    log(room.players[id].name+' が入室');
+  }
+  broadcast();
+}
+function resume(ws,raw){
+  if(pause && Date.now()>=pause.deadline)expirePause();
+  let msg;
+  try { msg=JSON.parse(raw); } catch { /* Reject without exposing the seat. */ }
+  if(room.status==='playing' && msg?.action==='resume'){
+    for(const [id,token] of resumeTokens){
+      if(token===msg.token)return attach(ws,id,true);
+    }
+  }
+  refuse(ws,'この対戦には復帰できません。対戦が終了したか、再接続の期限が切れています。');
+}
+wss.on('connection',(ws,request)=>{
+  ws.on('error',()=>ws.terminate());
+  ws.alive=true;
+  ws.on('pong',()=>{ws.alive=true;});
+  if(request.url==='/resume'){
+    // Never put a bearer token in the request URL. No state is sent until
+    // the client has proved which of the two reserved seats it owns.
+    const timeout=setTimeout(()=>ws.terminate(),8000);
+    ws.once('close',()=>clearTimeout(timeout));
+    ws.once('message',raw=>{clearTimeout(timeout);resume(ws,raw);});
+    return;
+  }
+  if(room.status==='playing')return refuse(ws,'対戦中です。元のタブで対戦に戻ってください。');
+  if(room.clients.size>=2)return refuse(ws,'このルームは満員です');
+  if(room.status==='finished')resetRoom();
+  const id=[0,1].find(i=>!room.clients.has(i));
+  room.players[id]=newPlayer(id,'プレイヤー '+(id===0?'A':'B'));
+  attach(ws,id,false);
 });
+
+// Also detect vanished networks where no close frame reaches the server.
+const heartbeat=setInterval(()=>{
+  for(const ws of room.clients.values()){
+    if(ws.readyState!==1)continue;
+    if(!ws.alive){ws.terminate();continue;}
+    ws.alive=false;
+    ws.ping();
+    // Browsers handle WebSocket ping frames internally. The client also
+    // needs a visible signal in case its end never receives a close event.
+    send(ws,'heartbeat');
+  }
+},10000);
+wss.on('close',()=>clearInterval(heartbeat));
 server.listen(PORT,()=>console.log(`蟲神器 Online server: http://localhost:${server.address().port}`));

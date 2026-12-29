@@ -1,6 +1,22 @@
 /* Online board, with independent, fully visible units and equipment. */
 /* Keep a horizontal swipe at the end of the hand from navigating away. */
 html.match-active, html.match-active body, html.match-active .hand {overscroll-behavior-x:none}
+#reconnectPanel {
+  position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:90;
+  width:max-content;max-width:calc(100vw - 24px);padding:13px 17px;
+  display:flex;align-items:center;gap:12px;background:#fff9ea;color:#443c29;
+  border:1px solid #d8c495;border-left:4px solid #b48032;border-radius:9px;
+  box-shadow:0 5px 20px #17222a29;font-size:14px;
+}
+#reconnectPanel p {font-size:12px;color:#655b45;margin:4px 0 0}
+#reconnectClock {font:500 20px 'DM Mono', monospace;color:#86430f}
+#reconnectPanel button {
+  background:#285340;color:white;font-size:12px;padding:9px 12px;cursor:pointer;
+  border:0;border-radius:5px;white-space:nowrap;
+}
+@media(max-width:480px) {
+  #reconnectPanel {flex-wrap:wrap;gap:6px;padding:10px 12px}
+}
 .online { font-family:'DM Mono', 'Yu Gothic UI', Meiryo, sans-serif; }
 .online [hidden] {display:none!important}
 .online button {font-family:inherit}

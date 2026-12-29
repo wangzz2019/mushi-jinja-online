@@ -27,6 +27,15 @@
     <button class="ghost-btn" id="showLog">対戦ログ</button><button class="ghost-btn" id="quitBtn">降参する</button>
   </div>
 </header>
+<aside id="reconnectPanel" aria-labelledby="reconnectTitle" hidden>
+  <div role="status">
+    <strong id="reconnectTitle"></strong>
+    <p id="reconnectMessage"></p>
+  </div>
+  <b id="reconnectClock" hidden></b>
+  <button type="button" id="retryConnection" hidden>今すぐ再接続</button>
+  <button type="button" id="returnLobby" hidden>準備画面へ</button>
+</aside>
 <main class="battle-layout">
   <aside class="side-panel left-panel">
     <div class="panel-heading"><span>対戦情報</span><span class="small-label">MATCH</span></div>

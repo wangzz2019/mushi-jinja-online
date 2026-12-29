@@ -3,6 +3,20 @@
   var toast=function(m){var t=$('#toast');if(!t)return;t.textContent=m;t.classList.add('show');clearTimeout(window.__mt);window.__mt=setTimeout(function(){t.classList.remove('show')},2400)};
   var ws=null, playerId=null, state=null, catalog=[], selectedCard=null, selectedAttacker=null;
   var turnTimer=null, turnDeadline=0;
+  // Per-tab storage lets two people play in separate tabs of the same browser.
+  const resumeKey='mushi-jinja-match-v1';
+  let resumeToken=null, seatToken=null;
+  try{resumeToken=window.sessionStorage.getItem(resumeKey)}catch{}
+  function rememberMatch(token){
+    if(resumeToken===token)return;
+    resumeToken=token;
+    try{
+      if(token)window.sessionStorage.setItem(resumeKey,token);
+      else window.sessionStorage.removeItem(resumeKey);
+    }catch{
+      if(token)toast('このタブでは再読み込み後に対戦を復元できません');
+    }
+  }
   let storage;
   try { storage=window.localStorage; } catch { /* Storage may be blocked. */ }
   const saved=LobbyStorage.create(storage);
@@ -16,7 +30,7 @@
       audio.enabled?'効果音をオフにする':'効果音をオンにする';
   }
   soundToggle.onclick=()=>{audio.toggle();syncSoundButton()};
-  if(audio)document.addEventListener('click',audio.resume,true);
+  if(audio)document.addEventListener('click',()=>state?.status==='playing'?audio.unlock():audio.resume(),true);
   syncSoundButton();
   let playerName=saved.lastName(),currentDeck=saved.selectedDeck();
   // The editor has its own draft. Lobby messages may arrive while it is open.
@@ -79,7 +93,7 @@
     $('#readyBtn').onclick=ready;
   }
   function updateLobby(){
-    if(state && state.status!=='waiting')return;
+    if(resumeToken || (state && state.status!=='waiting'))return;
     lobby();
     const names=saved.names(), decks=saved.decks();
     const me=state?.lobby?.you,op=state?.lobby?.opponent,prepared=locked();
@@ -97,7 +111,7 @@
     setText('#deckCount','（'+decks.length+'）');
     list.disabled=prepared || !decks.length;
     $('#editDeckBtn').disabled=$('#deleteDeckBtn').disabled=prepared || !currentDeck;
-    $('#readyBtn').disabled=prepared || currentDeck?.cardIds.length!==20;
+    $('#readyBtn').disabled=connectionLost || prepared || currentDeck?.cardIds.length!==20;
     $('#localWarning').hidden=saved.persistent;
     setText('#myReadyText','あなた：'+(prepared?'準備完了（'+me.cardCount+'/20）':'未準備'));
     setText('#opReadyText',op?.ready?'相手：準備完了（'+op.cardCount+'/20）':'相手：接続待ち / 未準備');
@@ -334,25 +348,30 @@
     img.replaceWith(fallback);
   },true);
 
+  function clockLabel(ms){
+    const n=Math.ceil(Math.max(0,ms)/1000);
+    return [Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':');
+  }
   function stopTurnTimer(){
     clearInterval(turnTimer);turnTimer=null;
     ['#timer','#compactTimer','#dialogTimer'].forEach(id=>setText(id,'--:--'));
     $('#timeBar').style.width='0%';
+    document.body.classList.remove('time-low');
   }
   function startClock(s){
     if(s.status!=='playing'||connectionLost)return stopTurnTimer();
     // The server alone advances the turn. Local clock skew cannot end a turn.
-    const left=Math.max(0,s.turnDeadline-(s.serverNow||Date.now()));
+    const left=s.turnRemainingMs??Math.max(0,s.turnDeadline-(s.serverNow||Date.now()));
     turnDeadline=performance.now()+left;
     function tick(){
-      const ms=Math.max(0,turnDeadline-performance.now());
-      const n=Math.ceil(ms/1000);
-      const label=[Math.floor(n/60), n%60].map(x=>String(x).padStart(2,'0')).join(':');
+      const ms=s.paused?left:Math.max(0,turnDeadline-performance.now());
+      const label=clockLabel(ms);
       ['#timer','#compactTimer','#dialogTimer'].forEach(id=>setText(id,label));
       $('#timeBar').style.width=Math.min(100,ms/(state.turnLimitMs||120000)*100)+'%';
-      document.body.classList.toggle('time-low',n<=15);
+      document.body.classList.toggle('time-low',!s.paused && ms<=15000);
     }
-    if(!turnTimer)turnTimer=setInterval(tick,250);
+    clearInterval(turnTimer);
+    turnTimer=s.paused?null:setInterval(tick,250);
     tick();
   }
   function printedSkills(c){
@@ -390,7 +409,7 @@
   }
   const waiting=s=>s.prompt || s.waitingForChoice;
   function canAct(phase){
-    return !connectionLost && state?.status==='playing' && state.turn===playerId &&
+    return !connectionLost && state?.status==='playing' && !state.paused && state.turn===playerId &&
       !waiting(state) && (!phase || (state.phase||state.you.phase)===phase);
   }
   function updateLog(list,scroller=list){
@@ -437,7 +456,7 @@
     else currentDialog=null;
   });
   function transmit(action,extra){
-    if(sending||connectionLost)return;
+    if(sending||connectionLost||state?.paused)return;
     sending=true;
     $('#applyEffect').disabled=true;$('#declineEffect').disabled=true;
     send(action,extra);
@@ -607,10 +626,10 @@
     $('#attackBtn').disabled=!mainPhase || !selectedAttacker?.canAttack;
     $('#summonBtn').disabled=!mainPhase || !c || c.supported===false || !!c.error;
     $('#inspectBtn').disabled=!selected;
-    $('#quitBtn').disabled=connectionLost || s.status!=='playing';
+    $('#quitBtn').disabled=connectionLost || s.paused || s.status!=='playing';
     setText('#summonBtn',c?({虫:'場に出す',術:'術を使う',強化:'強化する'}[category(c)]+' ・ '+c.playCost+(c.variableCost?'*':'')):'カードを使う');
     const reason=selectedAttacker?.skills?.find(x=>x.error)?.error;
-    const hint=connectionLost?'接続が切れました':s.status==='finished'?'対戦終了':
+    const hint=connectionLost?'再接続中です':s.paused?'相手の再接続を待っています':s.status==='finished'?'対戦終了':
       s.prompt?'効果を選択してください':s.waitingForChoice?'相手が効果を選択中です':
       !canAct()?'相手の操作を待っています':setPhase?'エサを1枚置くか、メインフェーズへ進めます':
       c?(c.error||(c.variableCost?'* 対象や支払い方法によりコストが変わります':c.name+' ・ '+category(c))):
@@ -622,7 +641,7 @@
       '<p class="panel-heading">カード詳細</p><p class="panel-tip">手札や場のカードを選ぶと、技や効果、強化の内容を確認できます。</p>'+
       '<div class="tip-box"><div><b>色の相性</b><p>赤 → 緑　緑 → 青　青 → 赤</p><p>相手の弱点を突くとダメージは2倍です。</p></div></div>';
   }
-  // Leaving the page disconnects the socket and forfeits a live match.
+  // Warn before leaving even though the seat can be reclaimed temporarily.
   function confirmMatchExit(event){
     event.preventDefault();
     event.returnValue=true;
@@ -633,10 +652,14 @@
     else window.removeEventListener('beforeunload',confirmMatchExit);
   }
   function render(s){
-    if(state?.status!==s.status)protectMatch(s.status==='playing' && !connectionLost);
+    if(connectionLost || state?.status!==s.status)protectMatch(s.status==='playing');
+    connectionLost=false;
+    rememberMatch(s.status==='playing'?seatToken:null);
+    if(s.paused)waitForOpponent(s);
+    else hideReconnect();
     audio?.update(state,s);
     state=s;
-    const readingLog=currentDialog?.logView && dialog.open && s.status==='playing' && !s.prompt;
+    const readingLog=currentDialog?.logView && dialog.open && s.status==='playing' && !s.paused && !s.prompt;
     if(!readingLog)closeDialog();
     if(s.status==='waiting'){stopTurnTimer();updateLobby();return}
     closeLobby();
@@ -655,7 +678,7 @@
     setText('#turnOwnerText',playing?current.name+'のターン':result);
     setText('#turnAvatar',avatarText(current.name));
     setText('#phaseLabel',playing?phase:'対戦終了');
-    setText('#turnHeading',playing?(s.waitingForChoice?'相手が効果を選択中':mine?'あなたのターン':op.name+'のターン'):result);
+    setText('#turnHeading',s.paused?'対戦を一時停止中':playing?(s.waitingForChoice?'相手が効果を選択中':mine?'あなたのターン':op.name+'のターン'):result);
     setText('#enemyLifeText',op.territoryCount+'枚');
     $('#enemyLifeBar').style.width=Math.min(100,100*op.territoryCount/6)+'%';
     setText('#opponentHandLabel',op.name+'の手札');
@@ -674,7 +697,7 @@
     updateLog($('#battleLog'));
     if(readingLog)updateLog($('#expandedLog'),$('#dialogBody'));
     startClock(s);controls();
-    if(s.prompt)showPrompt(s.prompt);
+    if(s.prompt && !s.paused)showPrompt(s.prompt);
   }
 
   $('#inspectBtn').onclick=()=>{ if(selected)showDetails(selected.card,selected.unit); };
@@ -693,32 +716,117 @@
   $('#attackBtn').onclick=()=>showAttack(selectedAttacker);
   $('#endTurnBtn').onclick=()=>{if(canAct())send('endTurn')};
 
+  let retryTimer, watchdog, pauseTicker, attempts=0, away=false, stopped=false;
+  function reconnectNotice(title,message,mode){
+    clearInterval(pauseTicker);
+    setText('#reconnectTitle',title);
+    setText('#reconnectMessage',message);
+    $('#retryConnection').hidden=mode!=='retry';
+    $('#returnLobby').hidden=mode!=='stop';
+    $('#reconnectClock').hidden=mode!=='wait';
+    $('#reconnectPanel').hidden=false;
+  }
+  function hideReconnect(){
+    clearInterval(pauseTicker);
+    $('#reconnectPanel').hidden=true;
+    setText('#networkStatus','接続中');
+  }
+  function waitForOpponent(s){
+    setText('#networkStatus','一時停止中');
+    reconnectNotice('相手の再接続を待っています','ターンの残り時間は止まっています。','wait');
+    const deadline=performance.now()+s.reconnectDeadline-s.serverNow;
+    const tick=()=>setText('#reconnectClock',clockLabel(deadline-performance.now()));
+    tick();
+    pauseTicker=setInterval(tick,250);
+  }
+  function dropSocket(){
+    clearTimeout(retryTimer);
+    clearTimeout(watchdog);
+    const old=ws;
+    ws=null;
+    if(old && old.readyState<2)old.close();
+  }
+  function lost(reason){
+    dropSocket();
+    connectionLost=true;
+    protectMatch(false);
+    closeDialog();
+    stopTurnTimer();
+    if(state && state.status!=='waiting')controls();
+    else if($('#readyBtn'))$('#readyBtn').disabled=true;
+    if(reason){
+      stopped=true;
+      rememberMatch(null);
+      setText('#networkStatus','未接続');
+      reconnectNotice('接続できませんでした',reason,'stop');
+      return;
+    }
+    setText('#networkStatus','再接続中');
+    reconnectNotice('再接続中…',resumeToken?'接続が戻ると対戦を再開します。':'サーバーへの接続を再試行しています。','retry');
+    const delay=Math.min(5000,600 * 2**Math.min(attempts,4));
+    attempts++;
+    retryTimer=setTimeout(connect,delay);
+  }
   function connect(){
-    ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host);
-    ws.onopen=()=>{
-      send('join',{name:playerName});
-      setText('#networkStatus','接続中');
+    if(away || stopped)return;
+    dropSocket();
+    const url=(location.protocol==='https:'?'wss':'ws')+'://'+location.host;
+    const token=resumeToken;
+    if(token)reconnectNotice('対戦に再接続中…','席と対戦状況を確認しています。','retry');
+    const socket=ws=new WebSocket(url+(token?'/resume':'/'));
+    let rejection='';
+    watchdog=setTimeout(()=>lost(),8000);
+    socket.onopen=()=>{
+      if(socket!==ws)return;
+      if(token)send('resume',{token});
+      else send('join',{name:playerName});
     };
-    ws.onmessage=event=>{
+    socket.onmessage=event=>{
+      if(socket!==ws)return;
       const m=JSON.parse(event.data);
-      if(m.type==='welcome'){playerId=m.playerId;updateLobby()}
-      else if(m.type==='state'||m.type==='match_started')render(m.state);
-      else if(m.type==='error'){
+      // The server sends heartbeats every 10s, including during a pause.
+      clearTimeout(watchdog);
+      watchdog=setTimeout(()=>lost(),30000);
+      if(m.type==='welcome'){
+        playerId=m.playerId;
+        seatToken=m.resumeToken;
+      }else if(m.type==='state'||m.type==='match_started'){
+        attempts=0;
+        render(m.state);
+      }else if(m.type==='error'){
+        rejection=m.message;
         sending=false;
         if(dialog.open){
           setText('#dialogError',m.message);
           $('#applyEffect').disabled=false;$('#declineEffect').disabled=false;
-        } else {toast(m.message);setText('#lobbyHint',m.message)}
+        }else{toast(m.message);setText('#lobbyHint',m.message)}
       }
     };
-    ws.onclose=()=>{
-      protectMatch(false);
-      connectionLost=true;closeDialog();stopTurnTimer();
-      setText('#networkStatus','切断');setText('#lobbyHint','接続が切れました。ページを再読み込みしてください。');
-      if(state&&state.status!=='waiting')controls();
-      toast('サーバーとの接続が切れました');
+    socket.onclose=event=>{
+      if(socket!==ws)return;
+      if(event.code===4001)return lost('別のタブで対戦が再開されました。');
+      if(event.code===4003)return lost(rejection||'この席には接続できません。');
+      lost();
     };
   }
+  $('#retryConnection').onclick=connect;
+  $('#returnLobby').onclick=()=>location.reload();
+  window.addEventListener('online',()=>{if(connectionLost)connect()});
+  window.addEventListener('offline',()=>{if(!away&&!stopped)lost()});
+  // Release the socket when navigating away, including the back/forward
+  // cache. A restored document can return without running this script again.
+  window.addEventListener('pagehide',()=>{
+    away=true;
+    dropSocket();
+    clearInterval(pauseTicker);
+    closeDialog();
+    stopTurnTimer();
+  });
+  window.addEventListener('pageshow',()=>{
+    if(!away)return;
+    away=false;
+    if(!stopped){connectionLost=true;connect()}
+  });
   updateLobby();
   fetch('mushi_cards/cards.json').then(r=>r.json()).then(d=>{
     catalog=d;deckIndex=DeckSearch.buildIndex(d);updateLobby();
