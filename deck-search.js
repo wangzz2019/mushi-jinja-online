@@ -9,6 +9,15 @@ const DeckSearch = (() => {
   const japanese = new Intl.Collator('ja', {numeric:true});
   const typeOf = c => c.card_type === '虫' ? '虫' : c.color === '強化' ? '強化' : '術';
 
+  // Match full catalog names so similarly named promotions stay out of the menu.
+  // The first booster is recorded without a numeric suffix.
+  const officialPacks = [
+    {label:'スターターセット', value:'蟲神器　スターターセット'},
+    ...Array.from({length:8}, (_,i) => ({
+      label:`第${i+1}弾`, value:`蟲神器　ブースターパック${i===0 ? '' : i+1}`
+    }))
+  ];
+
   function indexCard(card) {
     const type = typeOf(card);
     // A family can follow the distribution sentence or end with a space.
@@ -39,12 +48,14 @@ const DeckSearch = (() => {
 
   function buildIndex(cards) {
     const rows = cards.map(indexCard);
+    const packs = distinct(rows.flatMap(r=>r.packs));
     const order = ['N','R','SR','LR','UR'];
     return {
       rows,
       families:distinct(rows.map(r=>r.family)).sort(japanese.compare),
       rarities:distinct(rows.flatMap(r=>r.rarities)).sort((a,b)=>order.indexOf(a)-order.indexOf(b)),
-      packs:distinct(rows.flatMap(r=>r.packs)),
+      packs,
+      packOptions:officialPacks.filter(({value})=>packs.includes(value)),
       cost:numbers(cards.map(c=>c.cost)),
       hp:numbers(cards.map(c=>c.hp)),
       attack:numbers(rows.flatMap(r=>r.attacks))

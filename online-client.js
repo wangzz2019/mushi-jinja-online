@@ -192,7 +192,8 @@
       for(const option of options)select.add(new Option(option,option));
     };
     fill('rarity',deckIndex.rarities);
-    fill('pack',deckIndex.packs);
+    const packSelect=form.elements.namedItem('pack');
+    for(const {label,value} of deckIndex.packOptions)packSelect.add(new Option(label,value));
     $('#familyList').replaceChildren(...deckIndex.families.map(f=>new Option(f,f)));
     for(const [key] of stats){
       fill(key,deckIndex[key]);

@@ -19,6 +19,16 @@ test('empty filters keep every distinct card and the catalog order', () => {
   assert.deepEqual([...index.rarities].sort(), ['LR','N','R','SR','UR']);
 });
 
+test('the pack menu covers the catalog once in starter and booster order', () => {
+  assert.deepEqual(index.packOptions.map(p=>p.label), [
+    'スターターセット','第1弾','第2弾','第3弾','第4弾','第5弾','第6弾','第7弾','第8弾'
+  ]);
+  const groups = index.packOptions.map(({value})=>numbers({pack:value}));
+  assert.deepEqual(groups.map(cards=>cards.length), [24,106,55,60,64,64,64,64,64]);
+  assert.deepEqual(groups.map(cards=>cards[0]), [6,1,131,186,246,310,374,438,502]);
+  assert.deepEqual(groups.flat().sort((a,b)=>a-b), numbers({}));
+});
+
 test('type, color and rarity use the catalog values without double-counting reprints', () => {
   for (const [key, values] of Object.entries({
     type:{虫:423, 術:80, 強化:62},
