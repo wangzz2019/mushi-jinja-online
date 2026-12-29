@@ -652,12 +652,12 @@
     else window.removeEventListener('beforeunload',confirmMatchExit);
   }
   function render(s){
+    if(!connectionLost)audio?.update(state,s);
     if(connectionLost || state?.status!==s.status)protectMatch(s.status==='playing');
     connectionLost=false;
     rememberMatch(s.status==='playing'?seatToken:null);
     if(s.paused)waitForOpponent(s);
     else hideReconnect();
-    audio?.update(state,s);
     state=s;
     const readingLog=currentDialog?.logView && dialog.open && s.status==='playing' && !s.paused && !s.prompt;
     if(!readingLog)closeDialog();

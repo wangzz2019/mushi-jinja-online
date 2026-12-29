@@ -3,8 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const BattleAudio = require('../battle-audio');
 
-const state = (you = 0, opponent = 0, status = 'playing') => ({
-  status, you: {territoryDraws: you}, opponent: {territoryDraws: opponent}
+const state = (you = 0, opponent = 0, status = 'playing', turnNumber = 1) => ({
+  status, turnNumber, you: {territoryDraws: you}, opponent: {territoryDraws: opponent}
 });
 const lobby = state(0, 0, 'waiting');
 
@@ -36,6 +36,41 @@ test('start plays once across match_started and state, never on an initial snaps
   await audio.update(state(1, 2, 'finished'), lobby);
   await audio.update(lobby, state());
   assert.equal(played.length, 2);
+});
+
+test('the opening replaces the ordinary cue and each handoff plays once before repaint', async () => {
+  const {audio, played} = device();
+  audio.unlock();
+  const first = state(), second = state(0, 0, 'playing', 2);
+  await audio.update(lobby, first);
+  await audio.update(first, {...first, phase: 'main'});
+  const cue = audio.update(first, second);
+  assert.equal(played.at(-1).file, 'audio/turn-start.mp3');
+  await cue;
+  await audio.update(second, {...second, phase: 'set'});
+  await audio.update(second, {...second, turnNumber: 3});
+  assert.deepEqual(played.map(x => x.file),
+    ['audio/match-start.mp3', 'audio/turn-start.mp3', 'audio/turn-start.mp3']);
+});
+
+test('paused turns, resume, initial snapshots, mute and deck-out stay quiet', async () => {
+  const {audio, played} = device();
+  audio.unlock();
+  const first = state(), second = state(0, 0, 'playing', 2);
+  await audio.update(null, second);
+  await audio.update(first, {...first, paused: true});
+  await audio.update({...first, paused: true}, first);
+  await audio.update(first, {...second, status: 'finished'});
+  audio.toggle();
+  await audio.update(first, second);
+  assert.deepEqual(played, []);
+});
+
+test('an effect that draws territory and ends a turn keeps both sounds', async () => {
+  const {audio, played} = device();
+  audio.unlock();
+  await audio.update(state(), state(1, 0, 'playing', 2));
+  assert.deepEqual(played.map(x => x.file).sort(), ['audio/territory-draw.mp3', 'audio/turn-start.mp3']);
 });
 
 test('both seats hear actual draws, with successive cards spaced apart', async () => {

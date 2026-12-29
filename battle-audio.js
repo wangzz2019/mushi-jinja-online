@@ -16,6 +16,12 @@ const BattleAudio = (() => {
       return context.decodeAudioData(await response.arrayBuffer());
     }
 
+    function preload(context, name) {
+      const clip = {};
+      clip.ready = load(context, name).then(buffer => { clip.buffer = buffer; }).catch(() => {});
+      return clip;
+    }
+
     function resume() {
       if (!session) return;
       const {context} = session;
@@ -33,8 +39,9 @@ const BattleAudio = (() => {
           const context = new AudioContext();
           session = {
             context,
-            start: load(context, 'match-start').catch(() => null),
-            draw: load(context, 'territory-draw').catch(() => null)
+            start: preload(context, 'match-start'),
+            turn: preload(context, 'turn-start'),
+            draw: preload(context, 'territory-draw')
           };
         }
         resume();
@@ -57,8 +64,11 @@ const BattleAudio = (() => {
       if (!current) return;
       const requested = Date.now();
       try {
-        const [buffer] = await Promise.all([current[key], current.ready]);
         const {context} = current;
+        const clip = current[key];
+        // Schedule decoded cues before the client redraws the board.
+        if (!clip.buffer || context.state !== 'running') await Promise.all([clip.ready, current.ready]);
+        const buffer = clip.buffer;
         // Drop cues that arrived before muting or during a long interruption.
         if (!buffer || session !== current || context.state !== 'running' || Date.now() - requested > 1500) return;
         const now = context.currentTime;
@@ -72,13 +82,18 @@ const BattleAudio = (() => {
     }
 
     function update(previous, next) {
-      if (!enabled || !previous || next.status === 'waiting') return;
+      if (!enabled || !previous || next.status === 'waiting' || previous.paused || next.paused) return;
       // match_started and the following state describe the same transition.
-      if (previous.status === 'waiting' && next.status === 'playing') return play('start');
+      if (previous.status === 'waiting' && next.status === 'playing' && next.turnNumber === 1) return play('start');
       if (previous.status !== 'playing') return;
+      // A turn belongs to the match, so the second player's first turn uses
+      // the same handoff as every subsequent turn. Never cue a deck-out.
+      const handoff = next.status === 'playing' && next.turnNumber === previous.turnNumber + 1;
       const draws = side => next[side].territoryDraws - previous[side].territoryDraws;
       const count = draws('you') + draws('opponent');
-      if (count > 0) return play('draw', count);
+      const turnSound = handoff ? play('turn') : null;
+      if (count > 0) return Promise.all([turnSound, play('draw', count)]);
+      return turnSound;
     }
 
     return {unlock, resume, toggle, update, get enabled() { return enabled; }, supported: !!AudioContext};
