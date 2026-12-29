@@ -8,6 +8,7 @@ const hits = new Map([
   ['火花の嵐', 100], ['爆熱の嵐', 600], ['稲妻の嵐', 1000],
   ['五色の解放', 400], ['伏魔の蟲噛み', 500]
 ]);
+const teamAttack = new Map([['軍隊蟻の蹂躙',500], ['百足の狂乱',300], ['飛蝗の凶相',200]]);
 const insect = card => card.card_type === '虫';
 const equipment = card => card.color === '強化';
 const larva = card => card.name.includes('（幼虫）');
@@ -218,17 +219,23 @@ function plan(g, p, c) {
     case '蛹の冬籠り':
       return {choices:[zone('hand',() => true,'捨てる手札')],run(v) { p.discard.push(pull('hand',v.index)); }};
     case '軍隊蟻の蹂躙':
+    case '百足の狂乱':
     case '飛蝗の凶相':
     case '怒濤の黒山':
       return simple(() => {
         const troop = g.units(p);
-        const attack = c.name==='軍隊蟻の蹂躙' ? 500 : c.name==='飛蝗の凶相' ? 200 :
+        const attack = teamAttack.get(c.name) ??
           troop.reduce((n,u) => n+1+u.equipment.length,0)*100;
         for (const u of troop) g.mod(u,{attack});
       });
     case '金色の顎門': return single(p,u => g.mod(u,{attack:500}));
     case '金色の腕': return single(p,u => g.mod(u,{hp:800},next));
     case '術弾きの結界': return single(p,u => g.mod(u,{spellImmune:1},next));
+    case '蟲封じの蛍袋':
+      return single(enemy,u => {
+        g.mod(u,{noAttack:1},next,next);
+        g.log(fieldCard(u).name+' #'+u.instanceId+' は次のターン攻撃不可');
+      });
     case '楠葉の護符': return single(p,u => g.mod(u,{hidden:1},next));
     case '蟷螂の構え': return single(p,unblock,u => u.attacks>0,'攻撃済みの虫');
     case '毒の追い打ち': return single(p,unblock,u => {
@@ -310,6 +317,11 @@ function plan(g, p, c) {
       };
     }
     case '蜉蝣の閃き': return feedTo(insect,id => summon(p,id,{destroyAtEnd:true}));
+    case '玉響の蠢き': return {
+      choices:[zone('hand',insect,'手札から場に出す虫')],
+      reveal:v => p.hand[v.index],
+      run(v) { summon(p,pull('hand',v.index),{destroyAtEnd:true}); }
+    };
     case '冥府の導き': return revival(discardTo(insect,id => summon(p,id,{hideAtEnd:true})));
     case '若虫の転生': {
       const adults = new Set(g.units(p).map(fieldCard).filter(x => !larva(x)).map(x => x.name));
@@ -372,12 +384,14 @@ function plan(g, p, c) {
       });
     case '白夜の羽化':
     case '極夜の羽化':
+    case '繚乱の足掻き':
     case '叛逆の蛮勇':
     case '怨霊の虫送り': {
       const who = c.name==='怨霊の虫送り' ? enemy : p;
       const emerge = c.name.includes('羽化');
-      const from = who===enemy ? 'feed' : c.name==='白夜の羽化' ? 'hand' : 'discard';
-      const dest = from==='hand' ? 'feed' : from;
+      const swapHand = c.name==='繚乱の足掻き';
+      const from = who===enemy ? 'feed' : swapHand || c.name==='白夜の羽化' ? 'hand' : 'discard';
+      const dest = c.name==='白夜の羽化' ? 'feed' : from;
       const options = [];
       const lookup = new Map();
       for (const u of g.spellTargets(who,p)) {
@@ -387,6 +401,7 @@ function plan(g, p, c) {
           if (!visible(id)) return;
           const card = g.card(id);
           if (!insect(card) || (emerge && card.name!==adultName(original))) return;
+          if (swapHand && card.cost!==g.card(u.card_id).cost) return;
           const pair = u.instanceId+'|'+i;
           lookup.set(pair,{u,i});
           options.push(option(pair,original.name+' #'+(who.field.indexOf(u)+1)+' → '+card.name+' #'+(i+1)));
@@ -394,25 +409,30 @@ function plan(g, p, c) {
       }
       const spec = {
         choices:[choice('pair','入れ替える虫',options)],
+        reveal:swapHand ? v=>p.hand[lookup.get(v.pair).i] : undefined,
         enemyTarget:v=>who===enemy ? lookup.get(v.pair)?.u : undefined,
         run(v) {
           const {u,i} = lookup.get(v.pair);
           const id = who[from].splice(i,1)[0];
           g.leave(who,u,dest);
-          summon(who,id,{noAttack:c.name==='叛逆の蛮勇'});
+          summon(who,id,{noAttack:swapHand || c.name==='叛逆の蛮勇'});
         }
       };
       return from==='discard' ? revival(spec) : spec;
     }
     case '螻蛄の七芸':
+    case '埋葬虫の野辺送り':
     case '捨て身の兜投げ':
     case '鉦叩の歌念仏':
     case '閻魔虫の斬砕剣': {
       const move = c.name==='螻蛄の七芸', ready = c.name==='閻魔虫の斬砕剣';
       const strike = c.name==='捨て身の兜投げ';
+      const removeEnemyGear = c.name==='埋葬虫の野辺送り';
+      const who = removeEnemyGear ? enemy : p;
       const cards = new Map();
       const options = [];
-      for (const u of ready ? g.spellTargets(p,p) : g.units(p)) {
+      // Destroying an attachment doesn't target its host or trigger its spell defense.
+      for (const u of ready ? g.spellTargets(p,p) : g.units(who)) {
         if (ready && !u.attacks) continue;
         u.equipment.forEach((id,i) => {
           const key = u.instanceId+'|'+i;
@@ -420,7 +440,7 @@ function plan(g, p, c) {
           options.push(option(key,g.card(id).name+' '+(i+1)+' ・ '+fieldCard(u).name+' #'+u.instanceId));
         });
       }
-      const choices = [choice('gear','強化カード',options)];
+      const choices = [choice('gear',removeEnemyGear ? '破壊する相手の強化カード' : '強化カード',options)];
       if (move) choices.push(targets(p,undefined,'targetId','付け替え先の虫'));
       if (strike) choices.push(targets(enemy,undefined,'targetId','700ダメージを与える相手の虫',true));
       return {
@@ -434,7 +454,12 @@ function plan(g, p, c) {
         },
         run(v) {
           const {u,i,id} = cards.get(v.gear);
-          g.detach(p,u,i,move ? null : 'discard');
+          if (!who.field.includes(u) || u.equipment[i]!==id) return;
+          g.detach(who,u,i,move ? null : 'discard');
+          if (removeEnemyGear) {
+            g.log(g.card(id).name+' を破壊（'+fieldCard(u).name+' #'+u.instanceId+'）');
+            return;
+          }
           if (move) g.attach(p,g.unit(p,v.targetId),id);
           else if (ready) unblock(u);
           else if (strike) {

@@ -585,6 +585,8 @@
     $$('[data-revive]').forEach(b=>b.onclick=()=>transmit('revive',{index:Number(b.dataset.revive)}));
   }
   function attackBadge(u,enemy){
+    if(state.status==='playing' && u.statuses?.includes('次のターン攻撃不可'))return ['blocked','次ターン封印'];
+    if(state.status==='playing' && u.statuses?.includes('攻撃不可'))return ['blocked','攻撃不可'];
     if((u.turnAttacks??u.attacks)>0){
       if(u.canAttackAgain)return ['again','再攻撃可'];
       return ['spent','攻撃済'];

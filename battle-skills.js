@@ -288,7 +288,7 @@ function plan(g, p, u, s) {
     case '操り針': return {after(v,x,r){
       if(!r.destroyed)return;
       const i=q.discard.lastIndexOf(x.card_id);
-      if(i>=0 && g.canRevive()) g.summon(p,q.discard.splice(i,1)[0],{...own,destroyAtEnd:true});
+      if(i>=0 && g.canRevive()) g.summon(p,q.discard.splice(i,1)[0],{...own,destroyAtEnd:true,originalOwnerId:q.id});
     }};
     case '黄金蛹':
     case 'ドラゴン蟷螂拳': return {once,after(){

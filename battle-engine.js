@@ -161,6 +161,7 @@ function createEngine(room, cards, log) {
     if(!c || kind(c)!=='insect') throw new Error('Invalid summoned card');
     const u={
       instanceId:'U'+(++serial),card_id:c.card_id,ownerId:p.id,equipment:[],mods:[],
+      originalOwnerId:opts.originalOwnerId ?? p.id,
       hp:c.hp,maxHp:c.hp,damage:0,permanent:0,attacks:0,turnAttacks:0,used:[],entered:room.turnNumber,
       color:c.color,attackBonus:0,noSkills:!!opts.noSkills,noPassive:!!opts.noPassive,
       destroyAtEnd:opts.destroyAtEnd,hideAtEnd:opts.hideAtEnd
@@ -194,7 +195,8 @@ function createEngine(room, cards, log) {
     const i=p.field.indexOf(u);
     if(i<0) return false;
     p.field.splice(i,1);
-    if(zone) p[zone].push((faceDown?'!':'')+u.card_id);
+    // 操り針 changes control, but the physical card returns to its owner's zone.
+    if(zone) players[u.originalOwnerId ?? p.id][zone].push((faceDown?'!':'')+u.card_id);
     equipment.onLeave(g,p,u,ctx);
     refresh();
     return true;
@@ -333,6 +335,8 @@ function createEngine(room, cards, log) {
       if(k==='equipment') consume(p,'equipmentDiscount');
       if(k==='insect' && isAdult(p,c)) consume(p,'emergeDiscount');
     }
+    // Declare only the selected hand card. A counter leaves it in the hand.
+    if(spec.reveal) log(c.name+' の対象を公開：'+card(spec.reveal(v)).name);
     if(counter && value(p,counter)) {consume(p,counter); cancelled=true;}
     if(k==='spell') {
       const enemy=other(p);
@@ -577,6 +581,7 @@ function createEngine(room, cards, log) {
     if(u.poisoned) statuses.push('猛毒・次のダメージで破壊');
     if(u.permanent) statuses.push('回復しないダメージ '+u.permanent);
     if(value(u,'noAttack') || flags(u).noAttack) statuses.push('攻撃不可');
+    else if(u.mods.some(m=>m.noAttack && m.from===room.turnNumber+1)) statuses.push('次のターン攻撃不可');
     if(value(u,'shield') || value(u,'attackShield') || value(u,'spellShield')) statuses.push('防御効果あり');
     if(u.destroyAtEnd) statuses.push('ターン終了時に破壊');
     if(u.returnAtEnd) statuses.push('ターン終了時に手札に戻る');
@@ -650,13 +655,16 @@ function createEngine(room, cards, log) {
         if(!p.field.includes(u)) continue;
         u.damage=0;
         equipment.endTurn(g,p,u);
-        while(u.endEquipment?.length) detach(p,u,u.endEquipment.pop());
-        if(u.returnAtEnd) leave(p,u,'hand');
-        else if(u.hideAtEnd) leave(p,u,'discard',true);
-        else if(u.destroyAtEnd || (has(u,'黒光り') && !u.equipment.length)) {
+        // Resolve a temporary summon before its temporary armor expires.
+        if(u.destroyAtEnd && !u.returnAtEnd && !u.hideAtEnd && p.field.includes(u)) {
           u.destroyAtEnd=false;
           destroy(p,u,{source:'rule'});
         }
+        if(!p.field.includes(u)) continue;
+        while(u.endEquipment?.length) detach(p,u,u.endEquipment.pop());
+        if(u.returnAtEnd) leave(p,u,'hand');
+        else if(u.hideAtEnd) leave(p,u,'discard',true);
+        else if(has(u,'黒光り') && !u.equipment.length) destroy(p,u,{source:'rule'});
       }
       for(let i=p.territory.length-1;i>=0;i--) {
         const id=p.territory[i];

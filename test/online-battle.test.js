@@ -18,7 +18,7 @@ function deck(...names) {
 
 // A deterministic shuffle only in this child process. Exercise both client
 // views through the production WebSocket protocol on a fresh ephemeral port.
-test('two clients play a spell, equip, use skill 2, respond and end a turn', {timeout:15000}, async t=>{
+async function connectPlayers(t) {
   const server=spawn(process.execPath,['-e',"Math.random=()=>0.999999;require('./server')"],{
     cwd:require('node:path').join(__dirname,'..'),env:{...process.env,PORT:'0',TURN_LIMIT_MS:'120000'}
   });
@@ -69,6 +69,11 @@ test('two clients play a spell, equip, use skill 2, respond and end a turn', {ti
     }
     return play(who,'playCard',{cardId:c.card_id,handIndex:c.handIndex,...options});
   };
+  return {a,b,play,use};
+}
+
+test('two clients play a spell, equip, use skill 2, respond and end a turn', {timeout:15000}, async t=>{
+  const {a,b,play,use}=await connectPlayers(t);
   await play(a,'ready',{name:'みどり',cardIds:deck('オカダンゴムシ','モモアカアブラムシ','蓑虫の隠れ蓑','ニホンカワトンボ')});
   await play(b,'ready',{name:'あか',cardIds:deck('ワラジムシ','キカマキリモドキ','天牛の大顎','火花の嵐','蜉蝣の閃き')});
   assert.equal(b.state.turn,1);
@@ -120,4 +125,47 @@ test('two clients play a spell, equip, use skill 2, respond and end a turn', {ti
   assert.ok(history.length>8);
   assert.ok(history.some(entry=>entry.message.startsWith('対戦開始')));
   assert.ok(history.every((entry,i)=>!i || entry.id<history[i-1].id));
+});
+
+test('both clients resolve the five first-set spells through server-provided choices', {timeout:15000}, async t=>{
+  const {a,b,play,use}=await connectPlayers(t);
+  await play(a,'ready',{name:'あお',cardIds:deck(
+    '玉響の蠢き','ワラジムシ','埋葬虫の野辺送り','蟲封じの蛍袋','天牛の大顎')});
+  await play(b,'ready',{name:'あか',cardIds:deck(
+    'ワラジムシ','キカマキリモドキ','天牛の大顎','モモアカアブラムシ','繚乱の足掻き','百足の狂乱')});
+  await play(b,'setFeed',{cardId:id('ワラジムシ')});
+  await use(b,'キカマキリモドキ');
+  await use(b,'天牛の大顎');
+  assert.equal(a.state.opponent.field[0].attackBonus,300);
+  await play(b,'endTurn');
+
+  await play(a,'startMain');
+  await use(a,'埋葬虫の野辺送り');
+  assert.equal(b.state.you.field[0].attackBonus,0);
+  assert.ok(b.state.you.discard.some(c=>c.name==='天牛の大顎'));
+  await use(a,'蟲封じの蛍袋');
+  await use(a,'玉響の蠢き');
+  assert.equal(b.state.opponent.field[0].card.name,'ワラジムシ');
+  await play(a,'endTurn');
+  assert.equal(b.state.opponent.field.length,0);
+  assert.ok(a.state.you.discard.some(c=>c.name==='ワラジムシ'));
+
+  await play(b,'startMain');
+  const blocked=b.state.you.field[0];
+  assert.equal(blocked.canAttack,false);
+  b.send('attack',{attackerId:blocked.instanceId,skillIndex:1});
+  assert.match((await b.next('error')).message,/攻撃できません/);
+  await use(b,'繚乱の足掻き');
+  assert.equal(a.state.opponent.field[0].card.name,'モモアカアブラムシ');
+  assert.ok(b.state.you.hand.some(c=>c.name==='キカマキリモドキ'));
+  assert.equal(b.state.you.field[0].canAttack,false);
+  await play(b,'endTurn');
+  await play(a,'endTurn');
+
+  await play(b,'startMain');
+  assert.equal(b.state.you.field[0].canAttack,true);
+  await use(b,'百足の狂乱');
+  assert.equal(a.state.opponent.field[0].skills[0].damage,400);
+  await play(b,'endTurn');
+  assert.equal(a.state.opponent.field[0].skills[0].damage,100);
 });

@@ -12,8 +12,8 @@ test('empty filters keep every distinct card and the catalog order', () => {
   const all = find({});
   assert.deepEqual(all.map(row => row.card.card_id), catalog.map(c => c.card_id));
   assert.equal(find({query:'', type:'all', color:'', family:'', rarity:'', pack:'',
-    cost:'', hp:'', attack:''}).length, 560);
-  assert.equal(new Set(all.map(row => row.card.card_id)).size, 560);
+    cost:'', hp:'', attack:''}).length, 565);
+  assert.equal(new Set(all.map(row => row.card.card_id)).size, 565);
   assert.equal(index.families.length, 130);
   assert.equal(index.packs.length, 31);
   assert.deepEqual([...index.rarities].sort(), ['LR','N','R','SR','UR']);
@@ -21,15 +21,15 @@ test('empty filters keep every distinct card and the catalog order', () => {
 
 test('type, color and rarity use the catalog values without double-counting reprints', () => {
   for (const [key, values] of Object.entries({
-    type:{虫:423, 術:75, 強化:62},
+    type:{虫:423, 術:80, 強化:62},
     color:{赤:135, 青:138, 緑:138, 無:12},
-    rarity:{N:224, R:164, SR:119, LR:38, UR:15}
+    rarity:{N:227, R:165, SR:120, LR:38, UR:15}
   })) {
     for (const [value, count] of Object.entries(values)) {
       assert.equal(find({[key]:value}).length, count, key+' '+value);
     }
   }
-  assert.equal(find({type:'術', cost:0}).length, 26);
+  assert.equal(find({type:'術', cost:0}).length, 30);
   assert.equal(find({type:'強化', cost:'0'}).length, 26);
   assert.deepEqual(numbers({type:'虫', cost:0}), [213]);
   assert.deepEqual(find({type:'強化', color:'無'}), []);
@@ -60,11 +60,11 @@ test('all six search criteria combine with keyword, type and pack, including ski
 });
 
 test('cost and HP accept exact values and inclusive lower, upper and paired bounds', () => {
-  assert.equal(find({cost:0, costMode:'eq'}).length, 53);
+  assert.equal(find({cost:0, costMode:'eq'}).length, 57);
   assert.equal(find({cost:5, costMode:'min'}).length, 100);
-  assert.equal(find({cost:'1', costMode:'max'}).length, 163);
-  assert.equal(find({cost:0, costMode:'range', costMax:'1'}).length, 163);
-  assert.equal(find({cost:'', costMode:'range', costMax:'1'}).length, 163);
+  assert.equal(find({cost:'1', costMode:'max'}).length, 168);
+  assert.equal(find({cost:0, costMode:'range', costMax:'1'}).length, 168);
+  assert.equal(find({cost:'', costMode:'range', costMax:'1'}).length, 168);
   assert.equal(find({cost:5, costMode:'range', costMax:''}).length, 100);
   assert.deepEqual(numbers({hp:2000}), [324]);
   assert.equal(find({hp:500, hpMode:'range', hpMax:800}).length, 125);
@@ -106,6 +106,9 @@ test('different same-name cards stay separate while every reprint finds its orig
 });
 
 test('keyword search keeps reading, skill text and spell text and normalizes character width', () => {
+  assert.deepEqual(numbers({query:'タマユラノウゴメキ', type:'術', cost:0, rarity:'R'}), [125]);
+  assert.deepEqual(numbers({query:'MUSHI1', type:'術', cost:0, pack:'蟲神器　ブースターパック'})
+    .filter(n=>n>=125),[125,126,128,130]);
   assert.deepEqual(numbers({query:'カゲロウノヒラメキ'}), [123]);
   assert.deepEqual(numbers({query:'ｷｶﾏｷﾘﾓﾄﾞｷ'}), [452]);
   assert.deepEqual(numbers({query:'  きかまきりもどき　バグイーター  '}), [452]);

@@ -1,103 +1,186 @@
-import json, re, sqlite3, time, sys
+"""Refresh card metadata without replacing the project's local artwork."""
+import argparse
+import csv
+import html
+import json
+import re
+import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError, URLError
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
-BASE='https://bsymntn.com'
-OUT=Path('mushi_cards'); OUT.mkdir(exist_ok=True)
-IMG=OUT/'images'; IMG.mkdir(exist_ok=True)
-DB=OUT/'cards.sqlite3'
-HEAD={'User-Agent':'Mozilla/5.0 (compatible; MushiJinjaResearch/1.0)'}
+BASE = 'https://bsymntn.com'
+OUT = Path('mushi_cards')
+HEAD = {'User-Agent': 'Mozilla/5.0 (compatible; MushiJinjaResearch/1.0)'}
+
 
 def fetch(url, retries=3):
     for i in range(retries):
         try:
-            req=Request(url,headers=HEAD)
-            with urlopen(req,timeout=30) as r: return r.read()
+            with urlopen(Request(url, headers=HEAD), timeout=30) as r:
+                return r.read()
         except Exception:
-            if i==retries-1: raise
-            time.sleep(0.5*(i+1))
+            if i == retries - 1:
+                raise
+            time.sleep(0.5 * (i + 1))
 
-def next_data(url):
-    s=fetch(url).decode('utf-8','replace')
-    m=re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',s,re.S)
-    if not m: raise RuntimeError('NEXT_DATA not found: '+url)
-    return json.loads(m.group(1))
 
-print('Reading card pack index...')
-index=fetch(BASE+'/cardlist').decode('utf-8','replace')
-pack_links=re.findall(r'href="(/search\?[^\"]*pack_id=[^\"]+[^\"]*)"',index)
-pack_links=[x.replace('&amp;','&').replace('page_size=30','page_size=100') for x in dict.fromkeys(pack_links)]
-print(f'packs: {len(pack_links)}')
+def page_data(url):
+    page = fetch(url).decode('utf-8')
+    match = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', page, re.S)
+    if not match:
+        raise RuntimeError('NEXT_DATA not found: ' + url)
+    data = json.loads(match.group(1))['props']['pageProps']
+    # Card detail pages omit statusCode. Search pages may return errors inside HTTP 200.
+    if data.get('statusCode', 200) != 200:
+        raise RuntimeError(f"Status {data['statusCode']} for {url}")
+    return data
 
-cards={}
-for n,path in enumerate(pack_links,1):
-    try:
-        data=next_data(BASE+path)['props']['pageProps']
-        for c in data.get('cards',[]): cards[c['card_id']]=c
-        print(f'  [{n:02d}/{len(pack_links)}] {data.get("pageTitle","")} -> {len(data.get("cards",[]))}')
-    except Exception as e: print('pack error',path,e,file=sys.stderr)
-print('unique cards from index:',len(cards))
 
-# fetch detail pages concurrently
+def collect_pack(path):
+    query = dict(parse_qsl(urlsplit(path).query, keep_blank_values=True))
+    pack = query['pack_id']
+    cards = {}
+    total = None
+    page = 1
+    while True:
+        query.update(page_no=page, page_size=100)
+        url = BASE + '/search?' + urlencode(query)
+        data = page_data(url)
+        config, batch = data['pageConfig'], data['cards']
+        if total is None:
+            total = config['totalCount']
+        # pageCount counts rows on this page, not the number of pages.
+        if (data['query']['pack_id'] != pack or config['pageNo'] != page
+                or config['totalCount'] != total or config['pageCount'] != len(batch)
+                or not batch or len(batch) != min(config['pageSize'], total - len(cards))):
+            raise RuntimeError(f'Incomplete or inconsistent pack {pack} on page {page}')
+        for card in batch:
+            cid = card['card_id']
+            if not cid or cid in cards:
+                raise RuntimeError(f'Missing or duplicate card ID {cid!r} in pack {pack} on page {page}')
+            cards[cid] = card
+        if len(cards) == total:
+            return cards
+        page += 1
+
+
+def collect_index():
+    index = fetch(BASE + '/cardlist').decode('utf-8')
+    links = re.findall(r'href="(/search\?[^"]*pack_id=[^"]+)"', index)
+    packs = list(dict.fromkeys(map(html.unescape, links)))
+    if not packs:
+        raise RuntimeError('No packs found in card index')
+    cards = {}
+    for n, path in enumerate(packs, 1):
+        pack = collect_pack(path)
+        cards.update(pack)  # Reprints can appear in several packs.
+        print(f'  [{n:02d}/{len(packs)}] {len(pack)} cards')
+    print(f'{len(packs)} packs, {len(cards)} unique cards')
+    return packs, cards
+
+
 def detail(cid):
-    return cid, next_data(BASE+'/card/'+cid)['props']['pageProps']['card']
+    card = page_data(BASE + '/card/' + cid)['card']
+    if (card['card_id'] != cid or not card['name'] or not card['card_no']
+            or card['cost'] is None or not (card.get('mushi') or card.get('spell'))):
+        raise RuntimeError('Invalid card detail for ' + cid)
+    return card
 
-details={}; errors=[]
-with ThreadPoolExecutor(max_workers=8) as ex:
-    futs={ex.submit(detail,cid):cid for cid in cards}
-    for i,f in enumerate(as_completed(futs),1):
-        cid=futs[f]
-        try: details[cid]=f.result()[1]
-        except Exception as e: errors.append((cid,str(e)))
-        if i%25==0 or i==len(futs): print(f'details {i}/{len(futs)}')
-print('details ok:',len(details),'errors:',len(errors))
 
-conn=sqlite3.connect(DB)
-conn.execute('DROP TABLE IF EXISTS cards')
-conn.execute('''CREATE TABLE cards (
+def catalog_row(card, previous):
+    cid = card['card_id']
+    insect = card.get('mushi') or {}
+    s1 = insect.get('skill1') or {}
+    s2 = insect.get('skill2') or {}
+    spell = card.get('spell') or {}
+    row = dict(
+        card_id=cid, card_no=card['card_no'], card_no_all=card['card_no_all'],
+        name=card['name'], name_ruby=card.get('name_ruby'),
+        card_type='虫' if insect else '術', color=card.get('type') or insect.get('color'),
+        cost=card['cost'], hp=insect.get('hp'),
+        skill1_name=s1.get('name'), skill1_damage=s1.get('damage'), skill1_text=s1.get('text'),
+        skill2_name=s2.get('name'), skill2_damage=s2.get('damage'), skill2_text=s2.get('text'),
+        spell_name=spell.get('name') or (previous or {}).get('spell_name'), spell_text=spell.get('text'),
+        description=insect.get('description') or spell.get('description'),
+        illustrator=(card.get('illustrator') or {}).get('name', ''),
+        records_json=json.dumps(card.get('records', []), ensure_ascii=False),
+        image_url=f'{BASE}/img/card/{cid}.png', image_path=f'mushi_cards/images/{cid}.png',
+        source_url=BASE + '/card/' + cid,
+    )
+    # Keep the project's alternate card faces and their matching display text.
+    if previous and previous['image_url'] == previous['image_path']:
+        for key in ('image_url', 'image_path', 'spell_name', 'spell_text', 'illustrator'):
+            row[key] = previous[key]
+    return row
+
+
+SCHEMA = '''CREATE TABLE cards (
  card_id TEXT PRIMARY KEY, card_no TEXT, card_no_all INTEGER, name TEXT, name_ruby TEXT,
  card_type TEXT, color TEXT, cost INTEGER, hp INTEGER,
  skill1_name TEXT, skill1_damage INTEGER, skill1_text TEXT,
  skill2_name TEXT, skill2_damage INTEGER, skill2_text TEXT,
  spell_name TEXT, spell_text TEXT, description TEXT, illustrator TEXT,
  records_json TEXT, image_url TEXT, image_path TEXT, source_url TEXT
-)''')
-rows=[]
-for cid,c in details.items():
-    m=c.get('mushi') or {}; s1=m.get('skill1') or {}; s2=m.get('skill2') or {}; sp=c.get('spell') or {}
-    illustrator=(c.get('illustrator') or {}).get('name','')
-    image_url=f'{BASE}/img/card/{cid}.png'; image_path=IMG/f'{cid}.png'
-    rows.append((cid,c.get('card_no'),c.get('card_no_all'),c.get('name'),c.get('name_ruby'),
-      '虫' if c.get('mushi') else '術',c.get('type') or m.get('color'),c.get('cost'),m.get('hp'),
-      s1.get('name'),s1.get('damage'),s1.get('text'),s2.get('name'),s2.get('damage'),s2.get('text'),
-      sp.get('name'),sp.get('text'),m.get('description') or sp.get('description'),illustrator,
-      json.dumps(c.get('records',[]),ensure_ascii=False),image_url,str(image_path),BASE+'/card/'+cid))
-conn.executemany('INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',rows)
-conn.commit()
+)'''
 
-# JSON export for easy frontend import
-cols=[x[1] for x in conn.execute('PRAGMA table_info(cards)')]
-with (OUT/'cards.json').open('w',encoding='utf-8') as f: json.dump([dict(zip(cols,row)) for row in rows],f,ensure_ascii=False,indent=2)
 
-# download card images
-def image_job(row):
-    cid=row[0]; p=IMG/f'{cid}.png'
-    if p.exists() and p.stat().st_size>0: return cid,True,None
-    try:
-        p.write_bytes(fetch(f'{BASE}/img/card/{cid}.png'))
-        return cid,True,None
-    except Exception as e: return cid,False,str(e)
-img_errors=[]
-with ThreadPoolExecutor(max_workers=8) as ex:
-    futs=[ex.submit(image_job,row) for row in rows]
-    for i,f in enumerate(as_completed(futs),1):
-        cid,ok,err=f.result()
-        if not ok: img_errors.append((cid,err))
-        if i%25==0 or i==len(futs): print(f'images {i}/{len(futs)}')
+def write_catalog(rows, out):
+    # Finish all three exports before replacing any of the existing files.
+    out.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=out) as directory:
+        tmp = Path(directory)
+        with closing(sqlite3.connect(tmp / 'cards.sqlite3')) as conn:
+            conn.execute(SCHEMA)
+            cols = [x[1] for x in conn.execute('PRAGMA table_info(cards)')]
+            params = ','.join(':' + col for col in cols)
+            conn.executemany(f'INSERT INTO cards VALUES ({params})', rows)
+            conn.commit()
+        with (tmp / 'cards.json').open('w', encoding='utf-8', newline='') as f:
+            json.dump(rows, f, ensure_ascii=False, indent=2)
+        with (tmp / 'cards.csv').open('w', encoding='utf-8-sig', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=cols)
+            writer.writeheader()
+            writer.writerows(rows)
+        for name in ('cards.sqlite3', 'cards.csv', 'cards.json'):
+            (tmp / name).replace(out / name)
 
-meta={'source':'https://bsymntn.com/cardlist','packs':len(pack_links),'cards':len(rows),'detail_errors':errors,'image_errors':img_errors,'generated_at':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())}
-(OUT/'scrape_meta.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8')
-conn.close()
-print('done',meta)
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--index-only', action='store_true',
+                        help='Check all pack pages without fetching details or writing any files.')
+    args = parser.parse_args(argv)
+    packs, cards = collect_index()
+    catalog = OUT / 'cards.json'
+    previous = {}
+    if catalog.exists():
+        previous = {c['card_id']: c for c in json.loads(catalog.read_text(encoding='utf-8'))}
+        missing = previous.keys() - cards.keys()
+        if missing:
+            raise RuntimeError(f'Index omitted {len(missing)} existing cards: {sorted(missing)}')
+    if args.index_only:
+        if previous:
+            additions = [cid for cid in cards if cid not in previous]
+            print(f'{len(additions)} missing from the local catalog')
+            for cid in additions:
+                print(cards[cid].get('card_no', ''), cards[cid].get('name', ''), cid)
+        return
+
+    # Keep existing row order. Any failed detail request aborts before the first write.
+    ids = list(previous) + [cid for cid in cards if cid not in previous]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        rows = [catalog_row(card, previous.get(card['card_id'])) for card in pool.map(detail, ids)]
+    write_catalog(rows, OUT)
+    meta = dict(source=BASE + '/cardlist', packs=len(packs), cards=len(rows), detail_errors=[],
+                generated_at=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
+    (OUT / 'scrape_meta.json').write_text(json.dumps(meta, indent=2), encoding='utf-8')
+    print('done', meta)
+
+
+if __name__ == '__main__':
+    main()

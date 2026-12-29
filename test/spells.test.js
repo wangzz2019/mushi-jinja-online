@@ -12,13 +12,13 @@ const jaw = id('天牛の大顎');
 const larva = id('オニヤンマ（幼虫）');
 const adult = id('オニヤンマ');
 
-function setup() {
+function setup(log=()=>{}) {
   const [p,q] = [0,1].map(i=>({
     id:i,name:'Player '+i,field:[],hand:[],deck:[insect],feed:[],territory:[insect,insect,insect],
     discard:[],phase:'main',energy:12
   }));
   const room = {players:[p,q],turn:0,turnNumber:3,status:'playing'};
-  const g = createEngine(room,cards,()=>{});
+  const g = createEngine(room,cards,log);
   function use(name,values={}) {
     const cardId=id(name);
     p.hand.push(cardId);
@@ -39,9 +39,9 @@ function inventory(g) {
   ]).map(id=>g.card(id).card_id).sort();
 }
 
-test('all 75 spell cards can be played through the public selection API without losing or duplicating cards',()=>{
+test('all 80 spell cards can be played through the public selection API without losing or duplicating cards',()=>{
   const spells=catalog.filter(c=>c.color==='術');
-  assert.equal(spells.length,75);
+  assert.equal(spells.length,80);
   for (const c of spells) {
     const {p,q,g}=setup();
     const unit=g.summon(p,id('ヒアリ'));
@@ -50,6 +50,7 @@ test('all 75 spell cards can be played through the public selection API without 
     g.summon(p,larva);
     g.summon(p,adult);
     const target=g.summon(q,insect);
+    g.attach(q,target,armor);
     target.permanent=100;
     p.feed=[adult,adult,armor,'!'+jaw,larva];
     q.feed=[insect];
@@ -102,6 +103,121 @@ test('蜉蝣の閃き moves a chosen feed insect, which is destroyed at end of t
   assert.equal(p.field.length,0);
   assert.deepEqual(p.discard,[id('蜉蝣の閃き'),adult]);
   assert.equal(p.territory.length,3);
+});
+
+test('百足の狂乱 only boosts insects already on the caster’s field, and expires at turn change',()=>{
+  const {p,q,g,use}=setup();
+  const first=g.summon(p,insect),second=g.summon(p,adult),other=g.summon(q,insect);
+  assert.equal(use('百足の狂乱'),undefined);
+  const late=g.summon(p,insect);
+  assert.equal(p.energy,11);
+  assert.deepEqual([first,second,other,late].map(u=>u.attackBonus),[300,300,0,0]);
+  g.endEffects();g.room.turnNumber++;g.beginTurn();
+  assert.deepEqual(p.field.map(u=>u.attackBonus),[0,0,0]);
+});
+
+test('玉響の蠢き rejects equipment, reveals only the chosen hand insect and leaves it in hand on counter',()=>{
+  const events=[];
+  const {p,q,g,use}=setup(line=>events.push(line));
+  p.hand=[armor,adult,insect];
+  g.summon(q,id('ユカタンビワハゴロモ'));
+  assert.ok(use('玉響の蠢き',{index:0}));
+  assert.deepEqual(p.hand,[armor,adult,insect,id('玉響の蠢き')]);
+  assert.deepEqual(events,[]);
+  assert.equal(g.act(p,{action:'playCard',cardId:id('玉響の蠢き'),index:1}),undefined);
+  assert.deepEqual(p.hand,[armor,adult,insect]);
+  assert.deepEqual(p.discard,[id('玉響の蠢き')]);
+  assert.equal(p.field.length,0);
+  assert.match(events.join(' '),/オニヤンマ/);
+  assert.doesNotMatch(events.join(' '),/兜虫の甲冑|オオキバウスバカミキリ/);
+});
+
+test('玉響の蠢き summons for free; hiding does not cancel destruction and temporary armor can save the insect',()=>{
+  for(const [name,protect,survives] of [
+    ['ヨツコブツノゼミ',false,false],['オニヤンマ',true,true],['クロカナブン',true,false]
+  ]){
+    const {p,g,use}=setup();
+    p.hand=[id(name)];p.energy=0;
+    assert.equal(use('玉響の蠢き',{index:0}),undefined);
+    const u=p.field[0];
+    assert.equal(u.card_id,id(name));
+    assert.equal(p.energy,0);
+    if(protect) g.attach(p,u,id('空蝉の皮鎧'),{destroyAtEnd:true});
+    if(name!=='クロカナブン') g.mod(u,{hidden:1},g.room.turnNumber+1);
+    g.endEffects();
+    assert.equal(p.field.includes(u),survives,name);
+    assert.equal(p.discard.includes(id(name)),!survives,name);
+    assert.equal(p.discard.filter(c=>c===id('空蝉の皮鎧')).length,Number(protect));
+    assert.ok(!u.destroyAtEnd);
+  }
+});
+
+test('繚乱の足掻き checks printed costs, rejects forged pairs and removes the old end-of-turn effect',()=>{
+  const {g,p,use}=setup();
+  const old=g.summon(p,adult,{destroyAtEnd:true});
+  const discounted=id('テイオウムカシヤンマ');
+  p.discard=[discounted];
+  p.hand=[discounted,id('キアゲハ')];
+  assert.equal(g.view(p,true).hand[0].playCost,5);
+  assert.ok(use('繚乱の足掻き',{pair:old.instanceId+'|0'}));
+  const spell=g.view(p,true).hand[2];
+  assert.deepEqual(spell.choices[0].options.map(o=>o.value),[old.instanceId+'|1']);
+  assert.equal(g.act(p,{action:'playCard',cardId:spell.card_id,pair:old.instanceId+'|1'}),undefined);
+  assert.deepEqual(p.hand,[discounted,adult]);
+  assert.equal(g.view(p,true).field[0].canAttack,false);
+  g.endEffects();g.room.turnNumber++;g.beginTurn();
+  assert.equal(p.field[0].card_id,id('キアゲハ'));
+  assert.equal(g.value(p.field[0],'noAttack'),0);
+});
+
+test('繚乱の足掻き returns an insect taken with 操り針 to its original owner',()=>{
+  const {p,q,g,use}=setup();
+  const wasp=g.summon(p,id('エメラルドゴキブリバチ'));
+  const victim=g.summon(q,id('キカマキリモドキ'));
+  assert.equal(g.act(p,{action:'attack',attackerId:wasp.instanceId,skillIndex:2,targetId:victim.instanceId}),undefined);
+  const borrowed=p.field[1];
+  assert.equal(borrowed.card_id,victim.card_id);
+  p.hand=[id('ワラジムシ')];
+  assert.equal(use('繚乱の足掻き',{pair:borrowed.instanceId+'|0'}),undefined);
+  assert.deepEqual(q.hand,[insect,victim.card_id]); // Territory draw, then the returned card.
+  assert.deepEqual(p.hand,[]);
+  assert.equal(p.field[1].card_id,id('ワラジムシ'));
+});
+
+test('埋葬虫の野辺送り targets only an opposing attachment and bypasses the host’s spell defenses',()=>{
+  const {p,q,g,use}=setup();
+  const own=g.summon(p,insect),host=g.summon(q,id('ヨツコブツノゼミ'));
+  const shield=id('亀虫の盾甲冑');
+  q.feed=[shield];
+  g.attach(p,own,shield);
+  g.attach(q,host,jaw);
+  g.attach(q,host,shield);
+  assert.ok(use('埋葬虫の野辺送り',{gear:own.instanceId+'|0'}));
+  const spell=g.view(p,true).hand[0];
+  assert.equal(spell.choices[0].options.length,2);
+  assert.equal(g.act(p,{action:'playCard',cardId:spell.card_id,gear:host.instanceId+'|1'}),undefined);
+  assert.equal(g.waiting(),false);
+  assert.deepEqual(q.feed,[shield]);
+  assert.deepEqual(q.discard,[shield]);
+  assert.deepEqual(host.equipment,[jaw]);
+  assert.deepEqual(own.equipment,[shield]);
+  assert.deepEqual(p.discard,[spell.card_id]);
+});
+
+test('蟲封じの蛍袋 targets one instance for exactly the next turn and respects 亀虫の盾甲冑',()=>{
+  const {p,q,g,use,resolve}=setup();
+  const first=g.summon(q,insect),second=g.summon(q,insect);
+  g.attach(q,first,id('亀虫の盾甲冑'));
+  q.feed=[id('亀虫の盾甲冑')];
+  assert.equal(use('蟲封じの蛍袋',{targetId:first.instanceId}),undefined);
+  resolve(q,{feedId:0});
+  assert.equal(use('蟲封じの蛍袋',{targetId:second.instanceId}),undefined);
+  assert.ok(g.view(q,false).field[1].statuses.includes('次のターン攻撃不可'));
+  assert.equal(g.value(second,'noAttack'),0);
+  g.endEffects();g.room.turnNumber++;g.room.turn=1;g.beginTurn();
+  assert.deepEqual(g.view(q,true).field.map(u=>u.canAttack),[true,false]);
+  g.endEffects();g.room.turnNumber++;g.beginTurn();
+  assert.equal(g.value(second,'noAttack'),0);
 });
 
 test('temporary attack and health modifiers expire separately',()=>{
