@@ -6,6 +6,18 @@
   let storage;
   try { storage=window.localStorage; } catch { /* Storage may be blocked. */ }
   const saved=LobbyStorage.create(storage);
+  const audio=typeof BattleAudio==='undefined'?null:BattleAudio.create(window,storage);
+  const soundToggle=$('#soundToggle');
+  function syncSoundButton(){
+    soundToggle.disabled=!audio?.supported;
+    soundToggle.setAttribute('aria-pressed',String(!!audio?.enabled));
+    soundToggle.querySelector('b').textContent=audio?.enabled?'ON':'OFF';
+    soundToggle.title=!audio?.supported?'このブラウザでは効果音を再生できません':
+      audio.enabled?'効果音をオフにする':'効果音をオンにする';
+  }
+  soundToggle.onclick=()=>{audio.toggle();syncSoundButton()};
+  if(audio)document.addEventListener('click',audio.resume,true);
+  syncSoundButton();
   let playerName=saved.lastName(),currentDeck=saved.selectedDeck();
   // The editor has its own draft. Lobby messages may arrive while it is open.
   let editingDeck=null,deckIds=[];
@@ -28,6 +40,7 @@
   function lobby(){
     if($('#lobbyOverlay'))return;
     document.body.append($('#lobbyTemplate').content.cloneNode(true));
+    $('#lobbyHeader').append(soundToggle);
     const input=$('#playerName');
     input.value=playerName;
     input.oninput=()=>rememberPlayerName();
@@ -278,13 +291,17 @@
   function ready(){
     if(locked())return;
     if(currentDeck?.cardIds.length!==20)return openBuilder(currentDeck);
+    audio?.unlock();
     saved.selectDeck(currentDeck.id);
     rememberPlayerName(true);
     send('ready',{cardIds:currentDeck.cardIds,deckName:currentDeck.name,name:playerName});
   }
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
   // completely when the match starts so a stale modal cannot cover the board.
-  function closeLobby(){document.querySelectorAll('#lobbyOverlay,#builderOverlay').forEach(el=>el.remove())}
+  function closeLobby(){
+    if($('#lobbyOverlay'))$('#showLog').before(soundToggle);
+    document.querySelectorAll('#lobbyOverlay,#builderOverlay').forEach(el=>el.remove());
+  }
   function setText(sel,value){var el=$(sel);if(el)el.textContent=value}
   function avatarText(name,fallback){var value=(name||fallback||'?').trim();return value?Array.from(value)[0]:'?'}
   function backs(count){return Array(Math.max(0,Number(count)||0)).fill('<div class="territory-back"></div>').join('')}
@@ -606,6 +623,7 @@
       '<div class="tip-box"><div><b>色の相性</b><p>赤 → 緑　緑 → 青　青 → 赤</p><p>相手の弱点を突くとダメージは2倍です。</p></div></div>';
   }
   function render(s){
+    audio?.update(state,s);
     state=s;
     const readingLog=currentDialog?.logView && dialog.open && s.status==='playing' && !s.prompt;
     if(!readingLog)closeDialog();

@@ -15,7 +15,17 @@
 <header class="topbar">
   <div class="brand"><div class="brand-mark">蟲</div><div><span class="eyebrow">MUSHI JINJA</span><h1>蟲神器 <em>ONLINE</em></h1></div></div>
   <div class="room-meta"><span class="live-dot"></span><span>対戦ルーム <b id="roomId"></b></span><span class="divider"></span><span id="networkStatus">接続中</span></div>
-  <div class="top-actions"><button class="ghost-btn" id="showLog">対戦ログ</button><button class="ghost-btn" id="quitBtn">降参する</button></div>
+  <div class="top-actions">
+    <button type="button" id="soundToggle" aria-label="効果音" aria-pressed="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 9h4l5-4v14l-5-4H3z"/>
+        <path class="sound-on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9.2 9.2 0 0 1 0 13"/>
+        <path class="sound-off" d="m16 10 5 5m0-5-5 5"/>
+      </svg>
+      <span>効果音</span><b>ON</b>
+    </button>
+    <button class="ghost-btn" id="showLog">対戦ログ</button><button class="ghost-btn" id="quitBtn">降参する</button>
+  </div>
 </header>
 <main class="battle-layout">
   <aside class="side-panel left-panel">
@@ -97,7 +107,7 @@
 <template id="lobbyTemplate">
   <div class="lobby-overlay" id="lobbyOverlay">
     <div class="lobby-card" role="dialog" aria-labelledby="lobbyTitle">
-      <div class="lobby-kicker">MUSHI JINJA / ONLINE</div>
+      <div id="lobbyHeader"><div class="lobby-kicker">MUSHI JINJA / ONLINE</div></div>
       <h2 id="lobbyTitle">デッキを選んで対戦準備</h2>
       <p class="lobby-lead">プレイヤー名と20枚のデッキを選びます。2人とも準備ができると対戦が始まります。</p>
       <div class="lobby-section">
@@ -191,5 +201,6 @@
 </template>
 <script src="deck-search.js"></script>
 <script src="lobby-storage.js"></script>
+<script src="battle-audio.js"></script>
 <script src="online-client.js"></script>
 </body></html>

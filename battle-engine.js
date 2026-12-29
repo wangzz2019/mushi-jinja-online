@@ -40,6 +40,7 @@ function createEngine(room, cards, log) {
   const deferred=[];
   const afterResponses=fn=>deferred.push(fn);
   const players=room.players;
+  const territoryDraws=players.map(()=>0);
   const card=id => cards.get(bare(id));
   const other=p => players[1-p.id];
   const owner=u => players[u.ownerId];
@@ -286,6 +287,8 @@ function createEngine(room, cards, log) {
     if(!p.territory.length) consume(p,'grasshopperJump');
     if(wall>=0) {p.discard.push(bare(id));return true;}
     p.hand.push(id);
+    // Count the draw even when a reaction immediately moves the card again.
+    territoryDraws[p.id]++;
     ctx.allowJump=ctx.allowJump!==false && !value(p,'blockJump');
     reactions.territory(g,p,id,ctx);
     return true;
@@ -602,7 +605,8 @@ function createEngine(room, cards, log) {
     const shared={
       id:p.id,name:p.name,field:units(p).map(u=>publicField(p,u,self)),
       feed:p.feed.map(publicCard),discard:p.discard.map(publicCard),energy:p.energy,
-      territoryCount:p.territory.length,deckCount:p.deck.length,phase:p.phase,
+      territoryCount:p.territory.length,territoryDraws:territoryDraws[p.id],
+      deckCount:p.deck.length,phase:p.phase,
       hiddenCount:p.field.length-units(p).length
     };
     if(!self) return {...shared,handCount:p.hand.length};

@@ -1,0 +1,83 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const BattleAudio = require('../battle-audio');
+
+const state = (you = 0, opponent = 0, status = 'playing') => ({
+  status, you: {territoryDraws: you}, opponent: {territoryDraws: opponent}
+});
+const lobby = state(0, 0, 'waiting');
+
+function device() {
+  const played = [];
+  const settings = new Map();
+  const storage = {getItem: k => settings.get(k), setItem: (k, v) => settings.set(k, v)};
+  class AudioContext {
+    state = 'suspended';
+    currentTime = 1;
+    async resume() { this.state = 'running'; }
+    async close() { this.state = 'closed'; }
+    async decodeAudioData(bytes) { return bytes; }
+    createBufferSource() {
+      return {connect() {}, start(at) { played.push({file: this.buffer, at}); }};
+    }
+  }
+  const host = {AudioContext, fetch: async path => ({ok: true, arrayBuffer: async () => path})};
+  return {host, storage, played, audio: BattleAudio.create(host, storage)};
+}
+
+test('start plays once across match_started and state, never on an initial snapshot', async () => {
+  const {audio, played} = device();
+  audio.unlock();
+  await audio.update(null, state(2));
+  await audio.update(lobby, state());
+  await audio.update(state(), state());
+  assert.deepEqual(played.map(x => x.file), ['audio/match-start.mp3']);
+  await audio.update(state(1, 2, 'finished'), lobby);
+  await audio.update(lobby, state());
+  assert.equal(played.length, 2);
+});
+
+test('both seats hear actual draws, with successive cards spaced apart', async () => {
+  const {audio, played} = device();
+  audio.unlock();
+  await audio.update(state(), state(0, 2));
+  assert.equal(played.length, 2);
+  assert.ok(played[1].at > played[0].at);
+  await audio.update(state(0, 2), state(0, 2));
+  await audio.update(state(0, 2), state(1, 2, 'finished'));
+  assert.deepEqual(played.map(x => x.file), Array(3).fill('audio/territory-draw.mp3'));
+});
+
+test('muting cancels a pending cue, persists across reloads and stays local', async () => {
+  const {host, storage, audio, played} = device();
+  audio.unlock();
+  const pending = audio.update(lobby, state());
+  audio.toggle();
+  await pending;
+  const reloaded = BattleAudio.create(host, storage);
+  assert.equal(reloaded.enabled, false);
+  assert.equal(device().audio.enabled, true);
+  reloaded.unlock();
+  await reloaded.update(state(), state(1));
+  assert.equal(played.length, 0);
+  reloaded.toggle();
+  await reloaded.update(state(1), state(2));
+  assert.equal(played.length, 1);
+});
+
+test('a missing file or denied browser features do not break a match', async () => {
+  const {host, played} = device();
+  const blocked = () => { throw new Error('denied'); };
+  const audio = BattleAudio.create({}, {getItem: blocked, setItem: blocked});
+  assert.equal(audio.supported, false);
+  audio.unlock();
+  await audio.update(lobby, state());
+  const fetch = host.fetch;
+  host.fetch = path => path.includes('match-start') ? Promise.reject(new Error('offline')) : fetch(path);
+  const partial = BattleAudio.create(host);
+  partial.unlock();
+  await partial.update(lobby, state());
+  await partial.update(state(), state(1));
+  assert.deepEqual(played.map(x => x.file), ['audio/territory-draw.mp3']);
+});

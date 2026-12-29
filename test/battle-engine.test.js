@@ -205,6 +205,23 @@ test('素材集め spends the attacking insect for energy without selecting an e
   assert.equal(q.territory.length,3);
 });
 
+test('territory draw count ignores deck draws, spent walls and blocked draws',()=>{
+  const {p,q,g,next}=setup();
+  p.deck.push(id(28));
+  g.draw(p);
+  p.territory.push('+'+id(105)); // 蜜蝋の壁
+  assert.equal(g.territory(p),true);
+  assert.deepEqual(p.discard,[id(105)]);
+  g.mod(p,{noTerritory:1});
+  assert.equal(g.territory(p),false);
+  assert.equal(g.view(p,true).territoryDraws,0);
+  next();
+  assert.equal(g.territory(p),true);
+  next();
+  assert.equal(g.view(p,false).territoryDraws,1);
+  assert.equal(g.view(q,true).territoryDraws,0);
+});
+
 test('霊体 replaces a lethal attack only after the defender agrees',()=>{
   for(const accept of [true,false]){
     const {p,q,g,add,attack}=setup();
@@ -214,6 +231,7 @@ test('霊体 replaces a lethal attack only after the defender agrees',()=>{
     assert.equal(g.act(q,{action:'resolveChoice',promptId,skip:!accept}),undefined);
     assert.equal(q.field.includes(x),accept);
     assert.equal(q.territory.length,accept?1:2);
+    assert.equal(g.view(q,true).territoryDraws,accept?2:1);
     if(accept) assert.equal(x.hp,x.maxHp);
   }
 });

@@ -88,11 +88,14 @@ test('two clients play a spell, equip, use skill 2, respond and end a turn', {ti
   const attacker=b.state.you.field[0];
   assert.equal(attacker.skills[1].damage,700);
   assert.equal(attacker.turnAttacks,0);
+  assert.equal(a.state.you.territoryDraws,0);
   await play(b,'attack',{attackerId:attacker.instanceId,skillIndex:2,targetId:b.state.opponent.field[0].instanceId});
   assert.equal(a.state.opponent.field[0].turnAttacks,1);
   assert.equal(b.state.you.field[0].turnAttacks,1);
   assert.ok(a.state.log.some(l=>/バグイーター.*1400/.test(l.message)));
   assert.equal(a.state.you.territoryCount,5);
+  assert.equal(a.state.you.territoryDraws,1);
+  assert.equal(b.state.opponent.territoryDraws,1);
   assert.equal(a.state.you.field.length,0);
   assert.ok(a.state.you.discard.some(c=>c.name==='蓑虫の隠れ蓑'));
   assert.match(a.state.prompt.title,/とびだす/);
@@ -101,6 +104,8 @@ test('two clients play a spell, equip, use skill 2, respond and end a turn', {ti
   b.send('endTurn');
   assert.match((await b.next('error')).message,/選択/);
   await play(a,'resolveChoice',{promptId:a.state.prompt.id});
+  assert.equal(a.state.you.territoryDraws,1);
+  assert.equal(b.state.opponent.territoryDraws,1);
   assert.equal(b.state.opponent.field[0].card.name,'ラミーカミキリ');
   await use(b,'蜉蝣の閃き');
   assert.deepEqual(a.state.opponent.field.map(u=>u.turnAttacks),[1,0]);
