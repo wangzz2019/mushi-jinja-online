@@ -12,7 +12,8 @@ const colorChoice = colors => ({
 });
 function equipmentChoice(g, units, key='item') {
   const options = units.flatMap((x,i) => x.equipment.map((id,j) =>
-    option(x.instanceId + ':' + j, (i+1)+' · '+g.card(x.card_id).name+' / '+g.card(id).name)));
+    g.cardOption(x.instanceId + ':' + j, (i+1)+' · '+g.card(x.card_id).name+' / '+g.card(id).name,
+      g.owner(x),'equipment',id,x)));
   return {key,label:'強化カードを選択',options};
 }
 

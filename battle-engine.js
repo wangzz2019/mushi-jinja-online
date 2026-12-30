@@ -84,9 +84,16 @@ function createEngine(room, cards, log, serial=0) {
     key,label,optional,options:units(p).filter(filter).map(u =>
       option(u.instanceId,creature(u).name+' #'+u.instanceId+' ・ HP '+u.hp))
   });
+  // Keep the authoritative selection value independent of the visible card preview.
+  function cardOption(value,label,p,zone,id,u) {
+    const result=option(value,label);
+    if(id.startsWith('!') || !['hand','discard','feed','equipment'].includes(zone)) return result;
+    if(u) result.unitId=u.instanceId;
+    return {...result,cardId:bare(id),zone,ownerId:p.id};
+  }
   const zoneChoice=(p,zone,key,label,filter=()=>true,optional=false) => ({
     key,label,optional,options:p[zone].flatMap((id,i) => id.startsWith('!') || !filter(card(id),i) ?
-      [] : [option(i,(i+1)+' ・ '+card(id).name)])
+      [] : [cardOption(i,(i+1)+' ・ '+card(id).name,p,zone,id)])
   });
   function flip(p,zone,index) {
     const id=p[zone][index];
@@ -698,7 +705,7 @@ function createEngine(room, cards, log, serial=0) {
   }
   const g={
     room,card,kind,log,other,discardByOpponent:(p,index)=>reactions.discardByOpponent(g,p,index),printed,creature,owner,any,all,units,unit,has,equipped,canRevive,canAttach,
-    mod,buff:mod,value,fieldChoice,zoneChoice,flip,prompt,refresh,settle,summon,attach,detach,leave,destroy,damage,
+    mod,buff:mod,value,fieldChoice,zoneChoice,cardOption,flip,prompt,refresh,settle,summon,attach,detach,leave,destroy,damage,
     draw,territory,spellTargets,defend,playFree,canPlayFree,view,publicCard,pending,act,endEffects,beginTurn,feed,expireChoices,
     endTurn:()=>{ ending=true; }, mustEnd:()=>ending, waiting:()=>prompts.length>0
   };

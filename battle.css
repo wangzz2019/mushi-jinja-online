@@ -170,22 +170,22 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 #dialogError {font-size:13px;padding:0 22px 15px}
 /* Keep the gallery and the enlarged card in the same modal, with separate
    scrolling so a long list or a long effect never pushes the other away. */
-#effectDialog.pile-view {width:min(1120px,96vw);max-width:96vw;overflow:hidden}
-.pile-view #effectForm {height:min(820px,90vh);height:min(820px,90dvh)}
-.pile-view .dialog-head {padding-block:12px}
-.pile-view .dialog-actions {padding-block:10px}
-.pile-view #dialogBody {
+#effectDialog:is(.pile-view,.choice-view) {width:min(1120px,96vw);max-width:96vw;overflow:hidden}
+:is(.pile-view,.choice-view) #effectForm {height:min(820px,90vh);height:min(820px,90dvh)}
+:is(.pile-view,.choice-view) .dialog-head {padding-block:12px}
+:is(.pile-view,.choice-view) .dialog-actions {padding-block:10px}
+:is(.pile-view,.choice-view) #dialogBody {
   flex:1;display:grid;grid-template-columns:minmax(0,1fr) clamp(265px,29vw,330px);
   grid-template-rows:minmax(0,1fr);overflow:hidden;padding:0;
 }
-#pileList,#pilePreview {
+#pileList,#pilePreview,.choice-view #choiceList,#choicePreview {
   min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;
   scrollbar-width:thin;scrollbar-color:#79998d #e4e5dd;padding:18px 20px;
 }
-#pileList:focus-visible,#pilePreview:focus-visible {outline:2px solid var(--green);outline-offset:-2px}
-#pilePreview {border-left:1px solid var(--line);background:#fffcf5}
-.online #pilePreview .detail-art {width:min(100%,31vh,240px);width:min(100%,31dvh,240px)}
-#pilePreview .card-detail p {font-size:13px}
+:is(#pileList,#pilePreview,#choicePreview):focus-visible {outline:2px solid var(--green);outline-offset:-2px}
+#pilePreview,#choicePreview {border-left:1px solid var(--line);background:#fffcf5}
+.online :is(#pilePreview,#choicePreview) .detail-art {width:min(100%,31vh,240px);width:min(100%,31dvh,240px)}
+:is(#pilePreview,#choicePreview) .card-detail p {font-size:13px}
 .pile-group + .pile-group {margin-top:23px}
 .pile-group h3 {
   display:flex;align-items:center;gap:9px;overflow-wrap:anywhere;
@@ -215,6 +215,32 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .pile-entry [data-revive]:disabled {background:#dcdcd6;color:#676e6b;cursor:not-allowed}
 .pile-entry [data-revive]:enabled:hover {background:#234934}
 .online .pile-hidden .territory-back {display:block;width:100%;height:auto;aspect-ratio:300/422}
+.choice-view .preview .face {width:min(27%,130px)}
+.choice-detail + .choice-detail {border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
+.target-group {min-width:0;padding:0;border:0;margin:18px 0 0}
+#choiceList>#effectChoices:first-child .target-group:first-child {margin-top:0}
+.target-group legend {font-weight:700;color:#345344;padding:0;margin:0 0 10px}
+.target-group input {accent-color:var(--green);margin:0;cursor:pointer}
+.target-none,.target-location {display:flex;align-items:center;gap:6px;cursor:pointer}
+.target-none {font-size:13px;margin-bottom:10px;width:fit-content}
+.target-grid {
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,135px),1fr));
+  gap:12px;
+}
+.target-grid.paired {grid-template-columns:repeat(auto-fill,minmax(min(100%,208px),1fr))}
+.target-card {
+  display:flex;flex-direction:column;gap:6px;min-width:0;padding:7px;
+  border:1px solid var(--line);border-radius:8px;background:#fffcf5;
+  cursor:pointer;text-align:center;font-size:12px;line-height:1.4;overflow-wrap:anywhere;
+}
+.target-location {color:#285340;font-weight:600}
+.target-card.enemy .target-location {color:#913d32}
+.target-art {display:flex;justify-content:center;align-items:start;gap:5px}
+.target-art>span {min-width:0;max-width:155px;flex:1}
+.target-card small {font-size:11px;color:#43534b;margin-top:auto}
+.target-card:hover {border-color:#45745c}
+.target-card:has(input:checked) {border-color:var(--green);box-shadow:0 0 0 2px var(--green);background:#e3eee4}
+.target-card:has(input:focus-visible) {outline:2px solid #cb842d;outline-offset:3px}
 @media(max-width:1150px){
   .online .battle-layout {grid-template-columns:190px minmax(0,1fr) 190px}
   .online .side-panel {padding:14px}
@@ -261,27 +287,29 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .effect-explanation {line-height:1.8;color:#345344}
 
 @media(max-width:850px) {
-  #pileList,#pilePreview {padding:13px}
+  #pileList,#pilePreview,.choice-view #choiceList,#choicePreview {padding:13px}
   .pile-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,102px),1fr));gap:12px 9px}
+  .target-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,118px),1fr));gap:10px}
 }
 @media(max-width:680px) and (orientation:portrait) {
-  .pile-view #dialogBody {grid-template-columns:minmax(0,1fr);grid-template-rows:36% minmax(0,1fr)}
-  #pilePreview {
-    grid-row:1;display:flex;align-items:flex-start;gap:12px;
+  :is(.pile-view,.choice-view) #dialogBody {grid-template-columns:minmax(0,1fr);grid-template-rows:36% minmax(0,1fr)}
+  #pilePreview,.choice-detail {display:flex;align-items:flex-start;gap:12px}
+  #pilePreview,#choicePreview {
+    grid-row:1;
     border:0;border-bottom:1px solid var(--line);
   }
-  .online #pilePreview .detail-art {width:min(34%,15vh);width:min(34%,15dvh);flex:none;margin:0}
-  #pilePreview .card-detail h3 {font-size:15px}
+  .online :is(#pilePreview,#choicePreview) .detail-art {width:min(34%,15vh);width:min(34%,15dvh);flex:none;margin:0}
+  :is(#pilePreview,#choicePreview) .card-detail h3 {font-size:15px}
   #pilePreview>p {margin:auto}
   .pile-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,94px),1fr))}
 }
 @media(max-height:510px) {
-  .pile-view .dialog-head,.pile-view .dialog-actions {padding:6px 12px}
-  .pile-view .dialog-head>div {display:flex;align-items:center;gap:10px}
-  .pile-view .dialog-head h2 {margin:0;font-size:16px}
+  :is(.pile-view,.choice-view) .dialog-head,:is(.pile-view,.choice-view) .dialog-actions {padding:6px 12px}
+  :is(.pile-view,.choice-view) .dialog-head>div {display:flex;align-items:center;gap:10px}
+  :is(.pile-view,.choice-view) .dialog-head h2 {margin:0;font-size:16px}
 }
 @media(max-width:680px) and (orientation:landscape) {
-  .pile-view #dialogBody {grid-template-columns:minmax(0,1fr) 42%}
+  :is(.pile-view,.choice-view) #dialogBody {grid-template-columns:minmax(0,1fr) 42%}
 }
 
 /* Personal names and decks on the preparation screen. */

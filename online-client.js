@@ -499,15 +499,18 @@
   }
   function closeDialog(){
     if(dialog.open)dialog.close();
-    dialog.classList.remove('pile-view');
+    dialog.classList.remove('pile-view','choice-view');
     currentDialog=null;sending=false;
   }
-  function openDialog({title,kind='',body='',submit='',skip,run,required=false,logView=false,pileView=false}){
+  function openDialog({title,kind='',body='',submit='',skip,run,required=false,logView=false,pileView=false,choices,preferred,hint}){
     closeDialog();
     currentDialog={run,skip,required,logView,pileView};
     dialog.classList.toggle('pile-view',pileView);
     setText('#dialogTitle',title);setText('#dialogKind',kind);setText('#dialogError','');
-    $('#dialogBody').innerHTML=body;
+    $('#dialogBody').innerHTML=choices?
+      '<div id="choiceList">'+body+'<div id="effectChoices"></div></div>'+
+      '<aside id="choicePreview" tabindex="0" aria-label="カード詳細" aria-live="polite" hidden></aside>':body;
+    if(choices)renderChoices(choices,preferred,hint);
     $('#dialogBody').scrollTop=0;
     $('#dialogBody').tabIndex=logView?0:-1;
     $('#latestDialogLog').hidden=!logView;
@@ -520,7 +523,7 @@
   $('#closeDialog').onclick=()=>{ if(!currentDialog?.required)closeDialog(); };
   dialog.addEventListener('cancel',e=>{
     if(currentDialog?.required||sending)e.preventDefault();
-    else {dialog.classList.remove('pile-view');currentDialog=null;}
+    else {dialog.classList.remove('pile-view','choice-view');currentDialog=null;}
   });
   function transmit(action,extra){
     if(sending||connectionLost||state?.paused)return;
@@ -536,12 +539,53 @@
     currentDialog.run(v);
   };
   $('#declineEffect').onclick=()=>currentDialog?.skip?.();
-  function choiceMarkup(choices=[],preferred={}){
-    return choices.map(ch=>{
+  // Only resolve cards visible in this player's snapshot. A value can be a
+  // post-play hand index or a blind choice, so never use it to index a pile.
+  function choiceTarget(o,units){
+    const unit=units.get(o.unitId??o.value);
+    const player=[state.you,state.opponent].find(p=>p.id===(o.ownerId??unit?.ownerId));
+    if(!player || (o.unitId&&!unit) || (unit&&unit.ownerId!==player.id))return null;
+    const enemy=player===state.opponent;
+    const cards=[];
+    if(unit)cards.push({card:unit.card,unit,zone:'場'});
+    if(o.cardId){
+      const name={hand:'手札',discard:'捨て札',feed:'エサ',equipment:'強化カード'}[o.zone];
+      if(!name || (enemy && o.zone==='hand'))return null;
+      const zone=o.zone==='equipment'?unit?.equipment:player[o.zone];
+      const card=zone?.find(c=>!c.faceDown && c.card_id===o.cardId);
+      if(!card)return null;
+      cards.push({card:{...card,error:null,supported:true,playCost:card.cost},zone:name});
+    }
+    if(!cards.length)return null;
+    const location=(enemy?'相手の':'自分の')+cards.map(c=>c.zone).join(' ＋ ');
+    const caption=unit&&!o.cardId?unit.card.name:o.label;
+    const stats=unit?'#'+unit.instanceId+' ・ HP '+unit.hp+' / '+unit.maxHp:'';
+    return {cards,enemy,location,caption,stats};
+  }
+  function renderChoices(choices,preferred={},hint=''){
+    const units=new Map([...state.you.field,...state.opponent.field].map(u=>[u.instanceId,u]));
+    const targets=[];
+    const markup=choices.map(ch=>{
       const opts=ch.options||[], key=escapeText(ch.key);
       if(ch.optional && !opts.length)return '';
       const selectedValue=opts.some(o=>o.value===preferred[ch.key])?preferred[ch.key]:(!ch.optional && opts.length===1?opts[0].value:null);
       const hasOptions=opts.length>0;
+      const candidates=opts.map(o=>choiceTarget(o,units));
+      if(hasOptions && candidates.every(Boolean)){
+        const radio='<input type="radio" name="'+key+'" ';
+        const skip=ch.optional?'<label class="target-none">'+radio+'value=""'+(selectedValue==null?' checked':'')+'>選択しない</label>':'';
+        const tiles=opts.map((o,i)=>{
+          const t=candidates[i];
+          targets.push(t);
+          return '<label class="target-card'+(t.enemy?' enemy':'')+'"><span class="target-location">'+
+            radio+'value="'+escapeText(o.value)+'"'+(ch.optional?'':' required')+(o.value===selectedValue?' checked':'')+
+            ' aria-controls="choicePreview">'+escapeText(t.location)+'</span>'+
+            '<span class="target-art" aria-hidden="true">'+t.cards.map(({card})=>'<span>'+face(card)+'</span>').join('')+'</span>'+
+            '<b>'+escapeText(t.caption)+'</b>'+(t.stats?'<small>'+escapeText(t.stats)+'</small>':'')+'</label>';
+        }).join('');
+        return '<fieldset class="target-group"><legend>'+escapeText(ch.label)+(ch.optional?'（任意）':'')+
+          '</legend>'+skip+'<div class="target-grid'+(candidates.some(t=>t.cards.length>1)?' paired':'')+'">'+tiles+'</div></fieldset>';
+      }
       let html='<label class="effect-choice"><span>'+escapeText(ch.label)+(ch.optional?'（任意）':'')+'</span>';
       html+='<select name="'+key+'" '+(ch.optional?'':'required')+'>';
       html+='<option value="">'+(ch.optional?'選択しない':hasOptions?'選択してください':'対象がありません')+'</option>';
@@ -550,6 +594,32 @@
       }
       return html+'</select></label>';
     }).join('');
+    $('#effectChoices').innerHTML=(hint?'<p class="target-hint">'+escapeText(hint)+'</p>':'')+markup;
+    dialog.classList.toggle('choice-view',targets.length>0);
+    const preview=$('#choicePreview');
+    preview.hidden=!targets.length;
+    preview.innerHTML='';
+    if(!targets.length)return;
+    let active=null;
+    function inspect(t,first=t.cards[0]){
+      if(active===first)return;
+      active=first;
+      const ordered=[first,...t.cards.filter(c=>c!==first)];
+      preview.innerHTML=ordered.map(({card,unit})=>'<div class="choice-detail">'+face(card,'detail-art')+details(card,unit)+'</div>').join('');
+      preview.scrollTop=0;
+    }
+    let selected;
+    $$('#effectChoices .target-card').forEach((label,i)=>{
+      const input=label.querySelector('input'), t=targets[i];
+      if(input.checked && !selected)selected=t;
+      label.onmouseenter=label.onclick=input.onfocus=input.onchange=()=>{
+        if(!t.cards.includes(active))inspect(t);
+      };
+      if(t.cards.length>1){
+        label.querySelectorAll('.target-art span').forEach((art,j)=>art.onmouseenter=art.onclick=()=>inspect(t,t.cards[j]));
+      }
+    });
+    inspect(selected||targets[0]);
   }
   function showPrompt(prompt){
     // Explain territory reactions using only cards already visible to this
@@ -566,7 +636,7 @@
     }
     openDialog({
       title:prompt.title,kind:(drawn?'縄張りから引いたカード　・　':'')+(prompt.optional?'任意効果':'効果の処理'),required:true,
-      body:explanation+choiceMarkup(prompt.choices),
+      body:explanation,choices:prompt.choices,
       submit:prompt.optional?'発動する':'決定',
       run:v=>transmit('resolveChoice',{...v,promptId:prompt.id}),
       skip:prompt.optional ? ()=>transmit('resolveChoice',{promptId:prompt.id,skip:true}):null
@@ -578,7 +648,7 @@
     if(c.error||c.supported===false)return toast(c.error||'未対応の効果です');
     openDialog({
       title:c.name,kind:category(c)+'カード　・　残り '+state.you.energy+' コスト',
-      body:'<div class="preview">'+face(c)+details(c)+'</div>'+choiceMarkup(c.choices),
+      body:'<div class="preview">'+face(c)+details(c)+'</div>',choices:c.choices,
       submit:label,run:v=>transmit('playCard',{...v,cardId:c.card_id,handIndex:c.handIndex})
     });
   }
@@ -591,20 +661,21 @@
       '" '+(available(s)?'':'disabled ')+(s===first?'checked':'')+'><span><b>'+escapeText(s.name)+
       '</b><strong>攻撃力 '+escapeText(s.power??s.damage)+'</strong><small>'+escapeText(s.text||'')+'</small>'+
       (s.error?'<small class="caution">'+escapeText(s.error)+'</small>':'')+'</span></label>').join('');
+    const preferred={targetId:preferredTarget};
+    function hint(s){
+      if(s.choices?.some(c=>c.key==='targetId'))return '';
+      return s.name==='盲目攻撃'&&state.opponent.field.length>1?
+        '相手が攻撃対象を選びます。':s.selfDestruct?'技の効果を処理します。':'相手プレイヤーに直接攻撃します。';
+    }
     openDialog({
       title:u.card.name+'　#'+u.instanceId,kind:'攻撃する技を選択',
-      body:list+'<div id="skillTargets"></div>',submit:'攻撃する',
+      body:list,choices:first.choices||[],preferred,hint:hint(first),submit:'攻撃する',
       run:v=>transmit('attack',{...v,attackerId:u.instanceId,skillIndex:Number(v.skillIndex)})
     });
-    function renderTargets(s){
-      const choices=s.choices||[];
-      let text='';
-      if(!choices.some(c=>c.key==='targetId'))text=s.name==='盲目攻撃'&&state.opponent.field.length>1?
-        '相手が攻撃対象を選びます。':s.selfDestruct?'技の効果を処理します。':'相手プレイヤーに直接攻撃します。';
-      $('#skillTargets').innerHTML=(text?'<p class="target-hint">'+text+'</p>':'')+choiceMarkup(choices,{targetId:preferredTarget});
-    }
-    renderTargets(first);
-    $$('#dialogBody input[name=skillIndex]').forEach(r=>r.onchange=()=>renderTargets(skills.find(s=>s.index===Number(r.value))));
+    $$('#dialogBody input[name=skillIndex]').forEach(r=>r.onchange=()=>{
+      const skill=skills.find(s=>s.index===Number(r.value));
+      renderChoices(skill.choices||[],preferred,hint(skill));
+    });
   }
 
   function showDetails(c,u){

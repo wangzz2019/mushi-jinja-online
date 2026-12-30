@@ -83,7 +83,8 @@ function enter(g,p,u,opts={}) {
           pairs.push({id,i,x,label:eq.name+' → '+g.creature(x).name+' #'+x.instanceId});
         }
       });
-      g.prompt(p,'軍配団扇',[{key:'pair',label:'強化カードと虫',options:pairs.map((a,i)=>option(i,a.label))}],true,v=>{
+      const options=pairs.map((a,i)=>g.cardOption(i,a.label,p,'hand',a.id,a.x));
+      g.prompt(p,'軍配団扇',[{key:'pair',label:'強化カードと虫',options}],true,v=>{
         if (!v) return;
         const {id,i,x}=pairs[v.pair];
         if (p.hand[i]!==id || !g.canAttach(p,x,id)) return;

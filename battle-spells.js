@@ -404,7 +404,8 @@ function plan(g, p, c) {
           if (swapHand && card.cost!==g.card(u.card_id).cost) return;
           const pair = u.instanceId+'|'+i;
           lookup.set(pair,{u,i});
-          options.push(option(pair,original.name+' #'+(who.field.indexOf(u)+1)+' → '+card.name+' #'+(i+1)));
+          options.push(g.cardOption(pair,original.name+' #'+(who.field.indexOf(u)+1)+' → '+card.name+' #'+(i+1),
+            who,from,id,u));
         });
       }
       const spec = {
@@ -437,7 +438,8 @@ function plan(g, p, c) {
         u.equipment.forEach((id,i) => {
           const key = u.instanceId+'|'+i;
           cards.set(key,{u,i,id});
-          options.push(option(key,g.card(id).name+' '+(i+1)+' ・ '+fieldCard(u).name+' #'+u.instanceId));
+          options.push(g.cardOption(key,g.card(id).name+' '+(i+1)+' ・ '+fieldCard(u).name+' #'+u.instanceId,
+            who,'equipment',id,u));
         });
       }
       const choices = [choice('gear',removeEnemyGear ? '破壊する相手の強化カード' : '強化カード',options)];
@@ -482,7 +484,8 @@ function plan(g, p, c) {
           if (!equipment(gear) || (extra && gear.cost>3) || !g.canAttach(p,u,id)) return;
           const key = i+'|'+u.instanceId;
           pairs.set(key,{i,u});
-          options.push(option(key,gear.name+' #'+(i+1)+' → '+fieldCard(u).name+' #'+u.instanceId));
+          options.push(g.cardOption(key,gear.name+' #'+(i+1)+' → '+fieldCard(u).name+' #'+u.instanceId,
+            p,where,id,u));
         });
       }
       return multiple('つける強化カードと虫',options,extra?1:2,keys => {

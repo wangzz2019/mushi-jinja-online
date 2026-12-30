@@ -146,10 +146,8 @@ function copyOptions(g,p) {
   for (const u of g.units(p)) {
     for (const {id,index} of snapshot(g,u)) {
       const card = g.card(id);
-      options.push({
-        value:u.instanceId+'#'+index,
-        label:hostCard(g,u).name+' ・ '+card.name+' ('+(index+1)+')'
-      });
+      options.push(g.cardOption(u.instanceId+'#'+index,
+        hostCard(g,u).name+' ・ '+card.name+' ('+(index+1)+')',p,'equipment',id,u));
     }
   }
   return {key:'copy',label:'修正値を写す強化カード',options};
