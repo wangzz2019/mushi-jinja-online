@@ -408,7 +408,8 @@
     const id=img.getAttribute('src').match(/images\/([A-Z0-9]+)\.png$/)?.[1];
     if(id){img.src='https://bsymntn.com/img/card/'+id+'.png';return}
     const fallback=document.createElement('span');
-    fallback.className='face text-face';fallback.textContent=img.alt;
+    fallback.className=img.classList.contains('detail-art')?'face text-face detail-art':'face text-face';
+    fallback.textContent=img.alt;
     img.replaceWith(fallback);
   },true);
 
@@ -498,11 +499,13 @@
   }
   function closeDialog(){
     if(dialog.open)dialog.close();
+    dialog.classList.remove('pile-view');
     currentDialog=null;sending=false;
   }
-  function openDialog({title,kind='',body='',submit='',skip,run,required=false,logView=false}){
+  function openDialog({title,kind='',body='',submit='',skip,run,required=false,logView=false,pileView=false}){
     closeDialog();
-    currentDialog={run,skip,required,logView};
+    currentDialog={run,skip,required,logView,pileView};
+    dialog.classList.toggle('pile-view',pileView);
     setText('#dialogTitle',title);setText('#dialogKind',kind);setText('#dialogError','');
     $('#dialogBody').innerHTML=body;
     $('#dialogBody').scrollTop=0;
@@ -517,7 +520,7 @@
   $('#closeDialog').onclick=()=>{ if(!currentDialog?.required)closeDialog(); };
   dialog.addEventListener('cancel',e=>{
     if(currentDialog?.required||sending)e.preventDefault();
-    else currentDialog=null;
+    else {dialog.classList.remove('pile-view');currentDialog=null;}
   });
   function transmit(action,extra){
     if(sending||connectionLost||state?.paused)return;
@@ -610,19 +613,68 @@
   }
   function showPiles(){
     if(!state||waiting(state))return;
-    let cards=[];
-    const body=[state.you,state.opponent].map((p,i)=>{
-      let rows=p.discard.map((c,index)=>{
-        const id=cards.push(c)-1;
-        const revive=!i && [c.skill1_name,c.skill2_name].includes('＜奈落復活＞') && canAct('main');
-        return '<div class="pile-entry"><button type="button" data-inspect="'+id+'">'+escapeText(c.name)+'</button>'+
-          (revive?'<button type="button" data-revive="'+index+'">奈落復活 ・ 6</button>':'')+'</div>';
+    openDialog({title:'捨て札',kind:'DISCARD',pileView:true,body:
+      '<div id="pileList" tabindex="0" aria-label="両プレイヤーの捨て札"></div>'+
+      '<aside id="pilePreview" tabindex="0" aria-label="カード詳細" aria-live="polite"></aside>'});
+    updatePiles();
+  }
+  function updatePiles(){
+    const players=[state.you,state.opponent], list=$('#pileList'), preview=$('#pilePreview');
+    const main=canAct('main'), canRevive=state.you.canRevive && state.you.energy>=6;
+    // Keep focus, scroll and images in place during unrelated opponent moves.
+    const key=JSON.stringify([main,canRevive,...players.map(p=>p.discard.map(c=>c.faceDown?null:c.card_id))]);
+    if(currentDialog.pileKey===key)return;
+    currentDialog.pileKey=key;
+    const scroll=list.scrollTop, cards=new Map(), previous=currentDialog.inspected;
+    const focused=document.activeElement?.dataset?.inspect;
+    list.innerHTML=players.map((p,side)=>{
+      const rows=p.discard.map((c,index)=>{
+        if(c.faceDown || !c.card_id)return '<div class="pile-entry pile-hidden">'+
+          '<span class="territory-back"></span><span>裏向き</span></div>';
+        // Duplicate cards have distinct positions. Revive uses the original
+        // index in our pile, including any face-down cards before it.
+        const slot=side+':'+index;
+        cards.set(slot,c);
+        const revive=side===0 && main && [c.skill1_name,c.skill2_name].includes('＜奈落復活＞');
+        return '<div class="pile-entry"><button type="button" data-inspect="'+slot+
+          '" aria-controls="pilePreview" aria-label="'+escapeText(c.name)+'" title="'+escapeText(cardSummary(c))+'">'+face(c)+
+          '<span class="pile-name">'+escapeText(c.name)+'</span></button>'+
+          (revive?'<button type="button" data-revive="'+index+'"'+(canRevive?'':' disabled')+
+            '>奈落復活 ・ 6</button>':'')+'</div>';
       }).join('');
-      return '<h3>'+escapeText(p.name)+'　'+p.discard.length+'枚</h3>'+(rows||'<p>捨て札はありません</p>');
+      return '<section class="pile-group"><h3><span>'+(side?'相手':'あなた')+'</span>'+
+        escapeText(p.name)+'<small>'+p.discard.length+'枚</small></h3>'+
+        (rows?'<div class="pile-grid">'+rows+'</div>':'<p>捨て札はありません</p>')+'</section>';
     }).join('');
-    openDialog({title:'捨て札',kind:'DISCARD',body});
-    $$('[data-inspect]').forEach(b=>b.onclick=()=>showDetails(cards[b.dataset.inspect]));
-    $$('[data-revive]').forEach(b=>b.onclick=()=>transmit('revive',{index:Number(b.dataset.revive)}));
+    list.scrollTop=scroll;
+    let active=null;
+    function inspect(button){
+      if(button===active)return;
+      const slot=button.dataset.inspect, card=cards.get(slot);
+      active?.removeAttribute('aria-current');
+      active=button;
+      active.setAttribute('aria-current','true');
+      currentDialog.inspected={slot,id:card.card_id};
+      preview.innerHTML=face(card,'detail-art')+details(card);
+      preview.scrollTop=0;
+    }
+    const buttons=$$('#pileList [data-inspect]');
+    for(const b of buttons)b.onmouseenter=b.onfocus=b.onclick=()=>inspect(b);
+    // Removing an earlier discard can shift a card to a different index.
+    // Prefer the same copy, then the same card in the same player's pile.
+    const matches=previous ? buttons.filter(b=>b.dataset.inspect[0]===previous.slot[0] &&
+      cards.get(b.dataset.inspect).card_id===previous.id) : [];
+    const initial=matches.find(b=>b.dataset.inspect===previous.slot)||matches[0]||buttons[0];
+    if(initial){
+      const top=preview.scrollTop;
+      if(focused!=null)initial.focus({preventScroll:true});
+      inspect(initial);
+      if(matches.length)preview.scrollTop=top;
+    }else{
+      currentDialog.inspected=null;
+      preview.innerHTML='<p>表示できるカードはありません</p>';
+    }
+    $$('#pileList [data-revive]').forEach(b=>b.onclick=()=>transmit('revive',{index:Number(b.dataset.revive)}));
   }
   function attackBadge(u,enemy){
     if(state.status==='playing' && u.statuses?.includes('次のターン攻撃不可'))return ['blocked','次ターン封印'];
@@ -732,7 +784,9 @@
     $('#aiBackBtn').hidden=!aiFinished;
     $('#compactTimer').hidden=aiFinished;
     const readingLog=currentDialog?.logView && dialog.open && s.status==='playing' && !s.paused && !s.prompt;
-    if(!readingLog)closeDialog();
+    const readingPiles=currentDialog?.pileView && dialog.open && !sending && s.status==='playing' &&
+      !s.paused && !s.prompt && s.turn!==playerId;
+    if(!readingLog && !readingPiles)closeDialog();
     selected=selectedCard=selectedAttacker=null;
     if(s.status==='waiting'){stopTurnTimer();updateLobby();return}
     closeLobby();
@@ -771,6 +825,7 @@
     setText('#logCount',s.log.length+'件');
     updateLog($('#battleLog'));
     if(readingLog)updateLog($('#expandedLog'),$('#dialogBody'));
+    if(readingPiles)updatePiles();
     startClock(s);controls();
     if(s.prompt && !s.paused)showPrompt(s.prompt);
   }
