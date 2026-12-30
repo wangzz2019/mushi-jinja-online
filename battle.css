@@ -152,6 +152,9 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 #dialogTimer {margin-right:auto;color:#718078;font:13px 'DM Mono',monospace}
 .dialog-actions button {cursor:pointer;border-radius:6px;padding:11px 18px;font-size:13px}
 .dialog-actions button:disabled {opacity:.55}
+.dialog-actions:has(#downloadLog:not([hidden])) {flex-wrap:wrap}
+.dialog-actions #latestDialogLog {padding-inline:5px}
+#downloadLog {white-space:nowrap}
 .preview {display:flex;align-items:flex-start;gap:18px}
 .preview .face {width:34%;flex-shrink:0}
 .effect-choice,.skill-option {display:block;margin-top:14px}

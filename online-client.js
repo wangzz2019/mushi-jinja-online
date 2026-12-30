@@ -497,6 +497,34 @@
     while(list.childElementCount>state.log.length)list.lastElementChild.remove();
     scroller.scrollTop=top>1?top+first.offsetTop-before:0;
   }
+  function updateLogDialog(){
+    updateLog($('#expandedLog'),$('#dialogBody'));
+    setText('#dialogKind','新しい順　・　'+state.log.length+'件');
+    $('#downloadLog').disabled=!state.log.length;
+  }
+  function downloadLog(){
+    if(!currentDialog?.logView || !state.log.length)return;
+    setText('#dialogError','');
+    const link=document.createElement('a');
+    let url;
+    try{
+      const file=BattleLog.textFile(state);
+      // A UTF-8 signature keeps Japanese readable in older Windows editors.
+      const blob=new Blob(['\uFEFF',file.text],{type:'text/plain;charset=utf-8'});
+      url=URL.createObjectURL(blob);
+      link.href=url;
+      link.download=file.filename;
+      link.hidden=true;
+      dialog.append(link);
+      link.click();
+    }catch{
+      setText('#dialogError','対戦ログを保存できませんでした。ブラウザのダウンロード設定を確認してください。');
+    }finally{
+      link.remove();
+      // Allow the browser to start reading the file before releasing it.
+      if(url)setTimeout(()=>URL.revokeObjectURL(url),10000);
+    }
+  }
   function closeDialog(){
     if(dialog.open)dialog.close();
     dialog.classList.remove('pile-view','choice-view');
@@ -514,6 +542,7 @@
     $('#dialogBody').scrollTop=0;
     $('#dialogBody').tabIndex=logView?0:-1;
     $('#latestDialogLog').hidden=!logView;
+    $('#downloadLog').hidden=!logView;
     $('#applyEffect').hidden=!submit;$('#applyEffect').disabled=false;
     setText('#applyEffect',submit);
     $('#declineEffect').hidden=!skip;$('#declineEffect').disabled=false;
@@ -895,7 +924,7 @@
     $$('#hand .hand-card').forEach((el,i)=>el.onclick=()=>select({card:me.hand[i],hand:true,el}));
     setText('#logCount',s.log.length+'件');
     updateLog($('#battleLog'));
-    if(readingLog)updateLog($('#expandedLog'),$('#dialogBody'));
+    if(readingLog)updateLogDialog();
     if(readingPiles)updatePiles();
     startClock(s);controls();
     if(s.prompt && !s.paused)showPrompt(s.prompt);
@@ -905,10 +934,11 @@
   $('#pilesBtn').onclick=showPiles;
   $('#latestLog').onclick=()=>{$('#battleLog').scrollTop=0};
   $('#latestDialogLog').onclick=()=>{$('#dialogBody').scrollTop=0};
+  $('#downloadLog').onclick=downloadLog;
   $('#showLog').onclick=()=>{
     if(!state)return;
-    openDialog({title:'対戦ログ',kind:'新しい順',logView:true,body:'<div class="battle-log" id="expandedLog"></div>'});
-    updateLog($('#expandedLog'),$('#dialogBody'));
+    openDialog({title:'対戦ログ',logView:true,body:'<div class="battle-log" id="expandedLog"></div>'});
+    updateLogDialog();
   };
   $('#quitBtn').onclick=()=>openDialog({title:'降参しますか？',kind:'対戦終了',body:'<p>対戦相手の勝利になります。</p>',submit:'降参する',run:()=>transmit('surrender')});
   $('#aiBackBtn').onclick=()=>send('returnLobby');
