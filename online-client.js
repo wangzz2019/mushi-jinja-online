@@ -45,7 +45,7 @@
   let pendingMinutes=null;
   // The editor has its own draft. Lobby messages may arrive while it is open.
   let editingDeck=null,deckIds=[];
-  let deckImporter=null;
+  let deckImporter=null,deckTransfer=null;
 
   function send(action,extra){if(!ws||ws.readyState!==1){toast('サーバーに接続されていません');return}var x=extra||{};x.action=action;ws.send(JSON.stringify(x))}
   function image(c){return 'mushi_cards/images/'+c.card_id+'.png'}
@@ -113,6 +113,8 @@
     };
     $('#newDeckBtn').onclick=()=>openBuilder(null);
     $('#editDeckBtn').onclick=()=>openBuilder(currentDeck);
+    $('#exportDeckBtn').onclick=()=>openDeckTransfer('export');
+    $('#importDeckFileBtn').onclick=()=>openDeckTransfer('import');
     $('#deleteDeckBtn').onclick=()=>{
       if(!currentDeck || !window.confirm('デッキ「'+currentDeck.name+'」を削除しますか？ この操作は元に戻せません。'))return;
       currentDeck=saved.deleteDeck(currentDeck.id);
@@ -120,6 +122,18 @@
     };
     $('#readyBtn').onclick=()=>ready();
     $('#aiBtn').onclick=()=>ready('ai');
+  }
+  function openDeckTransfer(mode){
+    if(locked() || (mode==='import' && !catalog.length))return;
+    deckTransfer=DeckTransfer.create(saved,catalog,downloadFile,added=>{
+      if(added.length===1 || !currentDeck){
+        currentDeck=added[0];
+        saved.selectDeck(currentDeck.id);
+      }
+      updateLobby();
+      toast('デッキを'+added.length+'件インポートしました');
+    });
+    deckTransfer.open(mode,currentDeck?.id);
   }
   function timeOption(minutes){
     return Number.isInteger(minutes)?minutes+'分':clockLabel(minutes*60000);
@@ -141,6 +155,7 @@
     lobby();
     const names=saved.names(), decks=saved.decks();
     const me=state?.lobby?.you,op=state?.lobby?.opponent,prepared=locked();
+    if(prepared)deckTransfer?.close();
     updateTurnSetting(me,op);
     if(!prepared)currentDeck=decks.find(d=>d.id===currentDeck?.id)||saved.selectedDeck();
     const selector=$('#playerSelect');
@@ -156,6 +171,8 @@
     setText('#deckCount','（'+decks.length+'）');
     list.disabled=prepared || !decks.length;
     $('#editDeckBtn').disabled=$('#deleteDeckBtn').disabled=prepared || !currentDeck;
+    $('#exportDeckBtn').disabled=prepared || !decks.length;
+    $('#importDeckFileBtn').disabled=prepared || !catalog.length;
     const alone=op?.connected===false;
     const aiList=$('#aiDeckSelect');
     $('#aiDeckRow').hidden=!alone;
@@ -400,6 +417,8 @@
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
   // completely when the match starts so a stale modal cannot cover the board.
   function closeLobby(){
+    deckTransfer?.close();
+    deckTransfer=null;
     deckImporter?.close();
     deckImporter=null;
     if($('#lobbyOverlay'))$('#showLog').before(soundToggle);
@@ -529,27 +548,32 @@
     setText('#dialogKind','新しい順　・　'+state.log.length+'件');
     $('#downloadLog').disabled=!state.log.length;
   }
-  function downloadLog(){
-    if(!currentDialog?.logView || !state.log.length)return;
-    setText('#dialogError','');
+  function downloadFile(container,blob,filename){
     const link=document.createElement('a');
     let url;
     try{
-      const file=BattleLog.textFile(state);
-      // A UTF-8 signature keeps Japanese readable in older Windows editors.
-      const blob=new Blob(['\uFEFF',file.text],{type:'text/plain;charset=utf-8'});
       url=URL.createObjectURL(blob);
       link.href=url;
-      link.download=file.filename;
+      link.download=filename;
       link.hidden=true;
-      dialog.append(link);
+      container.append(link);
       link.click();
-    }catch{
-      setText('#dialogError','対戦ログを保存できませんでした。ブラウザのダウンロード設定を確認してください。');
     }finally{
       link.remove();
       // Allow the browser to start reading the file before releasing it.
       if(url)setTimeout(()=>URL.revokeObjectURL(url),10000);
+    }
+  }
+  function downloadLog(){
+    if(!currentDialog?.logView || !state.log.length)return;
+    setText('#dialogError','');
+    try{
+      const file=BattleLog.textFile(state);
+      // A UTF-8 signature keeps Japanese readable in older Windows editors.
+      const blob=new Blob(['\uFEFF',file.text],{type:'text/plain;charset=utf-8'});
+      downloadFile(dialog,blob,file.filename);
+    }catch{
+      setText('#dialogError','対戦ログを保存できませんでした。ブラウザのダウンロード設定を確認してください。');
     }
   }
   function closeDialog(){

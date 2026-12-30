@@ -11,6 +11,8 @@ const LobbyStorage = (() => {
   const NAMES='mushi-jinja-player-names-v1';
   const cleanName=value=>typeof value==='string'?value.trim().slice(0,16):'';
   const defaultName='蟲主';
+  // LAN connections over HTTP may not have crypto.randomUUID.
+  const newDeckId=()=>'deck-'+Date.now()+'-'+Math.random().toString(36).slice(2);
 
   function deckProblem(cardIds){
     if(cardIds.length!==20)return 'デッキは20枚にしてください';
@@ -97,13 +99,55 @@ const LobbyStorage = (() => {
     const difficulty=value=>typeof value==='string' && Object.hasOwn(aiDifficulties,value)?value:'normal';
     const selectedAiDifficulty=()=>difficulty(read(AI_DIFFICULTY));
     const selectAiDifficulty=value=>write(AI_DIFFICULTY,difficulty(value));
-    function uniqueName(base,saved){
+    function uniqueName(base,taken,next=new Map()){
       let name=base;
-      for(let i=2;saved.some(d=>d.name===name);i++){
+      for(let i=next.get(base)||2;taken.has(name);i++){
         const suffix=' '+i;
-        name=base.slice(0,24-suffix.length)+suffix;
+        name=base.slice(0,24-suffix.length).replace(/[\uD800-\uDBFF]$/,'')+suffix;
+        next.set(base,i+1);
       }
       return name;
+    }
+    function previewImport(incoming,catalog,existing=decks()){
+      if(!Array.isArray(incoming)||!incoming.length)throw new Error('デッキがありません。');
+      const known=new Set(catalog.map(c=>c.card_id));
+      const taken=new Set(existing.map(d=>d.name)), next=new Map();
+      return incoming.map((item,i)=>{
+        const label=(i+1)+'個目のデッキ：';
+        const base=typeof item?.name==='string'?item.name.trim():'';
+        if(!base || base.length>24 || /[\u0000-\u001f\u007f]/.test(base)){
+          throw new Error(label+'デッキ名は1～24文字で指定してください。');
+        }
+        if(!Array.isArray(item.cardIds))throw new Error(label+'カード一覧がありません。');
+        const problem=deckProblem(item.cardIds);
+        if(problem)throw new Error(label+problem);
+        if(item.cardIds.some(id=>!known.has(id)))throw new Error(label+'未登録のカードが含まれています。');
+        const name=uniqueName(base,taken,next);
+        taken.add(name);
+        return {name,cardIds:item.cardIds.slice()};
+      });
+    }
+    function importDecks(incoming,catalog,expectedNames){
+      // Re-read immediately before committing. Never replace unreadable data,
+      // or report a successful restore if only the in-memory fallback worked.
+      let existing;
+      try{
+        if(!temporary.has(DECKS))existing=JSON.parse(storage.getItem(DECKS)??'[]');
+      }catch{}
+      if(!Array.isArray(existing)||existing.some(d=>!d||typeof d.name!=='string')){
+        throw new Error('保存先を読み取れません。ブラウザの保存設定とデッキのデータを確認してください。');
+      }
+      const plan=previewImport(incoming,catalog,existing);
+      if(plan.length!==expectedNames.length || plan.some((d,i)=>d.name!==expectedNames[i])){
+        throw new Error('保存済みのデッキが変更されました。取り込み後の名前をもう一度確認してください。');
+      }
+      const added=plan.map(d=>({id:newDeckId(),...d}));
+      try{
+        storage.setItem(DECKS,JSON.stringify(existing.concat(added)));
+      }catch{
+        throw new Error('保存できませんでした。ブラウザの空き容量や保存設定を確認してください。デッキは追加されていません。');
+      }
+      return added;
     }
     function saveDeck(name,cardIds,original=null,asCopy=false){
       const problem=deckProblem(cardIds);
@@ -119,12 +163,11 @@ const LobbyStorage = (() => {
       name=name.trim().slice(0,24);
       if(asCopy && original && (!name || name===original.name)){
         const suffix=' のコピー';
-        name=uniqueName(original.name.slice(0,24-suffix.length)+suffix,saved);
+        name=uniqueName(original.name.slice(0,24-suffix.length)+suffix,new Set(saved.map(d=>d.name)));
       }
-      if(!name)name=uniqueName('マイデッキ',saved);
+      if(!name)name=uniqueName('マイデッキ',new Set(saved.map(d=>d.name)));
       if(saved.some((d,i)=>d.name===name && i!==index))throw new Error('同じデッキ名が使われています。別の名前を入力してください。');
-      // LAN connections over HTTP may not have crypto.randomUUID.
-      const id=update?original.id:'deck-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+      const id=update?original.id:newDeckId();
       const deck={id,name,cardIds:cardIds.slice()};
       if(update)saved[index]=deck;
       else saved.push(deck);
@@ -139,7 +182,7 @@ const LobbyStorage = (() => {
       if(read(AI_SELECTED)===id)selectAiDeck(null);
       return selectedDeck();
     }
-    return {names,lastName,setName,deleteName,decks,selectedDeck,selectDeck,saveDeck,deleteDeck,
+    return {names,lastName,setName,deleteName,decks,selectedDeck,selectDeck,saveDeck,deleteDeck,previewImport,importDecks,
       aiDecks,selectedAiDeck,selectAiDeck,selectedAiDifficulty,selectAiDifficulty,
       get persistent(){return persistent}};
   }

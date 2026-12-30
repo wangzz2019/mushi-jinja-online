@@ -147,6 +147,16 @@
           <select id="deckSelect"></select>
           <button class="secondary-btn" id="editDeckBtn">デッキを編集</button>
         </div>
+        <div class="deck-transfer-actions" role="group" aria-label="デッキのバックアップ">
+          <button type="button" id="exportDeckBtn" aria-haspopup="dialog" disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>
+            エクスポート
+          </button>
+          <button type="button" id="importDeckFileBtn" aria-haspopup="dialog" disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V2M6 6l4-4 4 4M3 13v4h14v-4"/></svg>
+            インポート
+          </button>
+        </div>
         <div class="lobby-deck-row ai-deck-row" id="aiDeckRow" hidden>
           <label for="aiDeckSelect">AIのデッキ
             <select id="aiDeckSelect" disabled></select>
@@ -182,6 +192,30 @@
       <small id="lobbyHint" role="status"></small>
       <p class="lobby-disclaimer">本サイトは「蟲神器」のファンが制作した非公式の対戦ツールです。株式会社大創出版とは一切関係ありません。カード画像・イラスト等の著作権は各権利者に帰属します。</p>
     </div>
+    <dialog id="deckTransferDialog" aria-labelledby="deckTransferTitle" aria-describedby="deckTransferHelp">
+      <div class="transfer-frame">
+        <div class="dialog-head">
+          <div><span class="eyebrow">DECK BACKUP / JSON</span><h2 id="deckTransferTitle"></h2></div>
+          <button type="button" id="deckTransferClose" class="round-btn" aria-label="閉じる">×</button>
+        </div>
+        <div class="transfer-body">
+          <p id="deckTransferHelp"></p>
+          <label id="deckTransferPicker">バックアップファイル
+            <input type="file" id="deckTransferFile" accept=".json,application/json">
+          </label>
+          <label id="deckTransferScope" hidden>対象のデッキ
+            <select id="deckTransferSelect"></select>
+          </label>
+          <p id="deckTransferStatus" role="status"></p>
+          <ul id="deckTransferPreview" aria-label="対象のデッキ一覧"></ul>
+          <p id="deckTransferError" role="alert"></p>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="deckTransferCancel" class="secondary-btn">キャンセル</button>
+          <button type="button" id="deckTransferApply" class="primary-btn" disabled></button>
+        </div>
+      </div>
+    </dialog>
   </div>
 </template>
 <template id="deckEditor">
@@ -298,6 +332,7 @@
 <script src="deck-import.js"></script>
 <script src="deck-import-ui.js"></script>
 <script src="lobby-storage.js"></script>
+<script src="deck-transfer.js"></script>
 <script src="battle-audio.js"></script>
 <script src="battle-log.js"></script>
 <script src="online-client.js"></script>

@@ -139,9 +139,9 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .attached {padding:8px;background:#eee6d3;border-radius:5px}
 .attached p {margin-bottom:0}
 .online .toast {z-index:85;font-size:13px;text-align:center}
-#effectDialog {width:min(515px,94vw);padding:0;border:1px solid #e3d8c8;border-radius:13px;background:var(--paper);color:var(--ink);box-shadow:0 15px 50px #0a211956}
-#effectDialog::backdrop {background:#091e1bb3;backdrop-filter:blur(3px)}
-#effectForm {display:flex;flex-direction:column;max-height:88vh;max-height:88dvh}
+#effectDialog,#deckTransferDialog {width:min(515px,94vw);padding:0;border:1px solid #e3d8c8;border-radius:13px;background:var(--paper);color:var(--ink);box-shadow:0 15px 50px #0a211956}
+#effectDialog::backdrop,#deckTransferDialog::backdrop {background:#091e1bb3;backdrop-filter:blur(3px)}
+#effectForm,.transfer-frame {display:flex;flex-direction:column;max-height:88vh;max-height:88dvh}
 .dialog-head,.dialog-actions {display:flex;align-items:center;gap:10px;padding:17px 22px}
 .dialog-head {justify-content:space-between;border-bottom:1px solid var(--line)}
 .dialog-head h2 {margin-top:5px;font:800 19px 'Shippori Mincho',serif}
@@ -336,6 +336,34 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .online .lobby-deck-row button,.online .deck-save-actions .secondary-btn {background:#e6eee5;border:1px solid #a3b9aa;color:#285340;cursor:pointer}
 .online .lobby-deck-row button:enabled:hover,.online .deck-save-actions .secondary-btn:hover {background:#d7e6da}
 .online .lobby-section :disabled {opacity:.5;cursor:not-allowed}
+.deck-transfer-actions {display:flex;gap:16px;margin-top:5px}
+.deck-transfer-actions button {
+  display:inline-flex;gap:4px;align-items:center;padding:5px 0;min-height:30px;
+  color:#2a5b49;background:none;border:0;cursor:pointer;font-size:12px;
+}
+.deck-transfer-actions svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.deck-transfer-actions button:enabled:hover {text-decoration:underline;text-underline-offset:3px}
+.transfer-body {min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 22px;font-size:13px;line-height:1.65}
+#deckTransferHelp,#deckTransferPreview p {color:#4a6156}
+.transfer-body label {display:block;margin-top:14px;font-weight:600}
+.transfer-body :is(input,select) {
+  display:block;min-width:0;width:100%;min-height:40px;margin-top:4px;padding:6px 9px;
+  font:inherit;font-weight:400;background:#fffdf9;border:1px solid #bfc7bb;border-radius:6px;
+  color:var(--ink);text-overflow:ellipsis;cursor:pointer;
+}
+#deckTransferFile::file-selector-button {
+  cursor:pointer;font:inherit;color:#24513f;background:#e6eee5;border:1px solid #a3b9aa;
+  padding:5px 10px;margin-right:9px;border-radius:4px;
+}
+#deckTransferStatus:not(:empty) {margin-top:14px;color:#275741;font-weight:600}
+#deckTransferPreview {list-style:none;padding:0;margin:0;overflow-wrap:anywhere}
+#deckTransferPreview:not(:empty) {margin-top:6px;max-height:30vh;overflow:auto;border-block:1px solid var(--line)}
+#deckTransferPreview li+li {border-top:1px solid var(--line)}
+#deckTransferPreview summary {cursor:pointer;padding:8px 3px}
+#deckTransferPreview summary:hover {background:#e8eee4}
+#deckTransferPreview .renamed {color:#874415;font-weight:600}
+#deckTransferPreview p {font-size:12px;padding:0 4px 10px 17px}
+#deckTransferError:not(:empty) {color:#9b3927;margin-top:12px}
 .lobby-time {display:grid;grid-template-columns:auto minmax(78px,1fr) auto;align-items:center;gap:12px}
 .lobby-time label {font-size:14px;font-weight:600}
 .lobby-time label span,#opponentTime {font-size:12px;color:#52635a;font-weight:400}
@@ -359,6 +387,9 @@ html.match-active, html.match-active body, html.match-active .hand {overscroll-b
 .deck-save-actions {display:flex;gap:6px}
 .online .deck-save-actions button {flex:1;border-radius:5px;white-space:nowrap;padding:11px 4px;font:inherit;font-size:12px;cursor:pointer}
 @media (max-width:700px) {
+  .transfer-body {padding:12px 14px}
+  #deckTransferSelect {font-size:16px}
+  .transfer-frame .dialog-actions button {padding:10px;font-size:12px}
   .online .lobby-overlay {padding:10px}
   .online .lobby-card {padding:18px}
   .online .lobby-card h2 {font-size:20px}
