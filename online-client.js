@@ -45,6 +45,7 @@
   let pendingMinutes=null;
   // The editor has its own draft. Lobby messages may arrive while it is open.
   let editingDeck=null,deckIds=[];
+  let deckImporter=null;
 
   function send(action,extra){if(!ws||ws.readyState!==1){toast('サーバーに接続されていません');return}var x=extra||{};x.action=action;ws.send(JSON.stringify(x))}
   function image(c){return 'mushi_cards/images/'+c.card_id+'.png'}
@@ -269,6 +270,18 @@
       $('#closeBuilder').onclick=closeBuilder;
       $('#saveDeckBtn').onclick=()=>saveDeck(false);
       $('#saveDeckAsBtn').onclick=()=>saveDeck(true);
+      $('#importDeckBtn').onclick=()=>{
+        if(!catalog.length)return toast('カードデータの読み込みをお待ちください。');
+        if(!deckImporter)deckImporter=DeckImportUI.create(catalog,ids=>{
+          if(locked() || !$('#builderOverlay.show'))return;
+          // Imports are always new drafts, even when opened from a saved deck.
+          openBuilder(null);
+          deckIds=ids;
+          renderSelection();
+          $('#deckNameInput').focus();
+        });
+        deckImporter.open(deckIds.length>0 || !!$('#deckNameInput').value);
+      };
       $('#catalogGrid').onclick=e=>{
         const button=e.target.closest('[data-add]');
         if(!button)return;
@@ -356,6 +369,7 @@
   }
 
   function closeBuilder(){
+    deckImporter?.close();
     editingDeck=null;
     deckIds=[];
     $('#builderOverlay').classList.remove('show');
@@ -386,6 +400,8 @@
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
   // completely when the match starts so a stale modal cannot cover the board.
   function closeLobby(){
+    deckImporter?.close();
+    deckImporter=null;
     if($('#lobbyOverlay'))$('#showLog').before(soundToggle);
     $('.battle-layout').hidden=false;
     $('.topbar').inert=false;

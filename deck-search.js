@@ -95,7 +95,7 @@ const DeckSearch = (() => {
       return terms.every(term=>row.text.includes(term));
     });
   }
-  return {buildIndex,search,typeOf};
+  return {buildIndex,search,typeOf,normalize};
 })();
 
 if (typeof module !== 'undefined') module.exports = DeckSearch;

@@ -1,0 +1,119 @@
+#importDeckBtn,#deckImportConfirm {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  background:#e6eee5;border:1px solid #a3b9aa;border-radius:6px;
+  color:#245541;cursor:pointer;padding:8px 13px;font-size:13px;font-weight:600;
+}
+#importDeckBtn {margin:0 12px 0 auto}
+#importDeckBtn:hover,#deckImportConfirm:hover {background:#d7e6da}
+#deckImportDialog {
+  width:min(660px,96vw);max-width:96vw;max-height:96vh;padding:0;overflow:hidden;
+  border:1px solid #ded6c8;border-radius:14px;background:var(--paper);color:var(--ink);
+  box-shadow:0 15px 50px #0a211956;font-size:13px;
+}
+#deckImportDialog:has(.compact) {width:min(1010px,96vw)}
+#deckImportDialog::backdrop {background:#091e1bb8;backdrop-filter:blur(3px)}
+.import-frame {display:flex;flex-direction:column;max-height:94vh;max-height:94dvh}
+.import-frame .dialog-head,.import-frame .dialog-actions {padding:12px 20px;flex:none}
+.import-frame .round-btn {font-size:20px}
+.import-body {padding:16px 20px;overflow:auto;overscroll-behavior:contain;min-height:0}
+.import-source {
+  display:flex;align-items:center;justify-content:center;gap:24px;
+  padding:22px 16px;border:1px dashed #9daf9f;border-radius:10px;background:#faf9f3;
+}
+.import-example {
+  flex:none;width:110px;height:144px;border:8px solid #285343;border-block-width:12px 14px;
+  border-radius:6px;background-color:#2a5948;
+  background-image:linear-gradient(#2a5948 2px,transparent 2px),
+    linear-gradient(90deg,#2a5948 2px,transparent 2px),
+    linear-gradient(135deg,#f7e5b2,#a5bea6 55%,#6ba78b);
+  background-size:20% 25%,20% 25%,100% 100%;box-shadow:0 3px 5px #24412922;
+}
+.import-source p:first-child {font-size:15px;font-weight:700}
+.import-help,#deckImportNotice,.import-source small {font-size:12px;line-height:1.6;color:#50635b}
+.import-source .import-help {margin-top:7px}
+.import-picker {
+  position:relative;display:inline-block;overflow:hidden;vertical-align:middle;
+  background:#315f50;color:#fffdf7;border-radius:6px;
+  padding:10px 23px;margin:14px 12px 5px 0;font-weight:600;
+}
+.import-picker:hover {background:#224c3e}
+.import-picker:focus-within {outline:3px solid #c17e21;outline-offset:2px}
+#deckImageFile {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+#deckImageFile::file-selector-button {cursor:pointer}
+.import-source.compact {display:block;background:none;border:0;padding:0;float:right}
+.import-source.compact :is(.import-example,p,small) {display:none}
+.import-source.compact .import-picker {
+  color:#315f50;background:transparent;border:1px solid #a5b6a9;margin:0 0 6px 8px;padding:6px 12px;
+}
+#deckImportStatus:not(:empty) {margin:13px 0 0;line-height:1.6;font-weight:600;color:var(--green)}
+.compact + #deckImportStatus:not(:empty) {margin:0;padding:5px 0 10px}
+#deckImportStatus.warning:not(:empty) {color:#a03d21}
+.import-review {clear:both;display:grid;grid-template-columns:minmax(0,1.72fr) minmax(290px,1fr);gap:17px}
+#deckImportSlots {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:7px}
+#deckImportSlots button {
+  min-width:0;position:relative;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:3px;
+  background:#fffdf9;color:var(--ink);cursor:pointer;padding:4px;
+  border:1px solid #d4d3c8;border-radius:6px;
+}
+#deckImportSlots canvas {
+  width:100%;height:clamp(72px,calc((94vh - 354px)/4),150px);
+  object-fit:contain;
+}
+#deckImportSlots span {font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+#deckImportSlots button.warning {background:#fff0d7;border-color:#cf702c}
+#deckImportSlots b:not(:empty) {
+  position:absolute;top:3px;left:3px;border-radius:4px;background:#a83d20;color:white;
+  font-size:11px;padding:2px 5px;
+}
+#deckImportSlots button:hover {border-color:#487c63}
+#deckImportSlots [aria-pressed=true] {box-shadow:0 0 0 2px #315f50;background:#dceadd;border-color:#315f50}
+.import-edit {
+  min-width:0;display:flex;flex-direction:column;gap:8px;padding:14px;
+  background:#edeae0;border:1px solid #ddd8ce;border-radius:8px;
+}
+.import-focus {display:flex;align-items:center;gap:12px;margin-bottom:5px}
+#deckImportPreview {flex:none;width:39%;max-width:144px;border-radius:5px}
+#deckImportNumber {font-size:12px;color:#883d24}
+#deckImportCurrent {font-size:16px;line-height:1.35;margin:6px 0;overflow-wrap:anywhere}
+#deckImportInfo {font-size:12px;line-height:1.6;color:#455850}
+#deckImportConfirm {font-size:12px;padding:7px;margin-top:7px}
+.import-edit label {font-weight:600}
+#deckImportSearch {
+  width:100%;min-height:36px;padding:7px 10px;border:1px solid #b3bcb0;
+  background:#fffdf9;border-radius:5px;color:var(--ink);font:inherit;
+}
+#deckImportOptions {height:0;flex:1 0 119px;overflow:auto;overscroll-behavior:contain}
+#deckImportOptions button {
+  display:block;width:100%;cursor:pointer;text-align:left;border:0;border-bottom:1px solid #d0d4c7;
+  border-radius:3px;background:transparent;padding:8px;color:var(--ink);font-size:13px;
+}
+#deckImportOptions button:hover {background:#fffdf9}
+#deckImportOptions button:focus-visible {outline-offset:-3px}
+#deckImportOptions small {display:block;margin-top:2px;color:#4d6559;font-size:11px}
+#deckImportNotice {margin-right:auto}
+.import-frame .dialog-actions button {white-space:nowrap}
+@media (max-width:740px) {
+  #importDeckBtn {font-size:12px;padding:7px;gap:4px;margin-right:7px}
+  .import-frame .dialog-head,.import-frame .dialog-actions,.import-body {padding:10px 12px}
+  .import-frame .dialog-head h2 {font-size:17px}
+  .import-source {flex-direction:column;text-align:center;gap:14px;padding:14px 10px}
+  .import-source small {display:block}
+  .import-source .import-picker {margin-right:0}
+  .import-example {width:80px;height:107px}
+  .import-review {grid-template-columns:minmax(0,1fr);gap:10px}
+  #deckImportSlots {gap:4px}
+  #deckImportSlots button {padding:2px}
+  #deckImportSlots span {font-size:10px}
+  #deckImportSlots canvas {height:auto;aspect-ratio:300/422;max-height:108px}
+  .import-edit {padding:10px}
+  #deckImportPreview {width:27%;max-width:105px}
+  #deckImportOptions {flex-basis:148px}
+  .import-frame .dialog-actions {flex-wrap:wrap;gap:6px}
+  .import-frame .dialog-actions button {padding:9px;font-size:12px}
+  #deckImportNotice {width:100%;font-size:11px}
+}
+@media (max-width:410px) {
+  #importDeckBtn svg {display:none}
+  .online .builder-head #builderTitle {font-size:15px}
+  .import-frame .dialog-actions button {padding-inline:6px}
+}
