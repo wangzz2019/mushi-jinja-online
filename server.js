@@ -72,8 +72,11 @@ function timeMismatch(){
 function stateFor(viewer) {
   const me = room.players[viewer]; const other = room.players[viewer===0?1:0];
   const now=Date.now();
-  const lobbyPlayer=p=>({deckName:p.deckName,cardCount:p.deckIds.length,ready:p.ready,
-    connected:connected(p),turnMinutes:p.turnMinutes});
+  // Only the owner can see a human deck name. The solo player also chose the AI's deck.
+  const lobbyPlayer=p=>({
+    ...(p.id===viewer || p.id===aiSeat ? {deckName:p.deckName} : {}),
+    cardCount:p.deckIds.length,ready:p.ready,connected:connected(p),turnMinutes:p.turnMinutes
+  });
   return {
     status:room.status, roomId:room.roomId, aiSeat, aiDifficulty, turn:room.turn, activePlayerId:room.turn,
     firstPlayerId:room.firstPlayer, firstPlayerName:room.players[room.firstPlayer]?.name??null,
@@ -191,7 +194,9 @@ function startIfReady(){
   room.players.forEach(preparePlayer); room.status='playing'; room.firstPlayer=Math.random()<0.5?0:1; room.turn=room.firstPlayer; room.turnNumber=1;
   room.players.forEach(p=>{p.energy=0;p.phase='set';p.hasSetFeed=false;});
   scheduleTurnTimer();
-  log(`対戦開始。${room.players[0].deckName} vs ${room.players[1].deckName}。${room.players[room.firstPlayer].name} が先攻。先攻の1ターン目はドローなし`); for(const [id,ws] of room.clients) send(ws,'match_started',{state:stateFor(id)}); broadcast();
+  log(`対戦開始。先攻は${room.players[room.firstPlayer].name}、後攻は${room.players[1-room.firstPlayer].name}。先攻の1ターン目はドローなし`);
+  for(const [id,ws] of room.clients) send(ws,'match_started',{state:stateFor(id)});
+  broadcast();
   return true;
 }
 function onAction(ws,msg){
@@ -219,7 +224,7 @@ function onAction(ws,msg){
     if(seat===null || room.status!=='waiting'){reject(ws,'デッキを変更できるタイミングではありません');return;}
     if(!validDeck(msg.cardIds)){reject(ws,'デッキは有効なカード20枚で、同じカードは2枚までです');return;}
     room.players[seat].deckIds=[...msg.cardIds]; room.players[seat].deckName=deckName(msg.deckName); room.players[seat].ready=false;
-    log(`${room.players[seat].name} が「${room.players[seat].deckName}」を選択`); broadcast(); return;
+    log(`${room.players[seat].name} がデッキを選択`); broadcast(); return;
   }
   if(msg.action==='ready'){
     if(room.status==='playing'){ send(ws,'match_started',{state:stateFor(seat)}); return; }

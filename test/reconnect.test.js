@@ -68,8 +68,8 @@ async function lobby(t, {turn = 120000, grace = 10000} = {}) {
 
 async function match(t, options) {
   const {a, b, connect, play} = await lobby(t, options);
-  await play(a, 'ready', {cardIds, name: 'あお'});
-  await play(b, 'ready', {cardIds, name: 'あか'});
+  await play(a, 'ready', {cardIds, name: 'あお', deckName: 'あおの秘密'});
+  await play(b, 'ready', {cardIds, name: 'あか', deckName: 'あかの秘密'});
   assert.equal(b.state.turn, 1);
   return {a, b, connect, play};
 }
@@ -142,11 +142,16 @@ test('only the original seat resumes a pending territory reaction, with no extra
   a.ws.terminate();
   const paused = await b.next();
   assert.equal(paused.paused, true);
+  assert.doesNotMatch(JSON.stringify(paused), /あおの秘密/);
   assert.equal(paused.status, 'playing');
   assert.ok(paused.reconnectDeadline > paused.serverNow);
   await connect(undefined, true);
   await connect('invalid-token', true);
   const back = await connect(a.token);
+  assert.equal(back.state.lobby.you.deckName, 'あおの秘密');
+  assert.equal(back.state.lobby.opponent.deckName, undefined);
+  assert.doesNotMatch(JSON.stringify(back.state), /あかの秘密/);
+  assert.doesNotMatch(JSON.stringify(back.state.log), /の秘密/);
   assert.deepEqual(back.state.you, a.state.you);
   assert.deepEqual(back.state.opponent, a.state.opponent);
   assert.deepEqual(back.state.prompt, a.state.prompt);

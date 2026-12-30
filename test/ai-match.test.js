@@ -80,7 +80,9 @@ test('invalid AI decks and difficulty levels leave both seats and lobby settings
   assert.equal(after.aiSeat, null);
   assert.equal(after.aiDifficulty, null);
   assert.deepEqual(after.lobby.you, a.initial.lobby.you);
-  assert.deepEqual(after.lobby.opponent, b.initial.lobby.you);
+  const {deckName, ...publicLobby} = b.initial.lobby.you;
+  assert.equal(deckName, '');
+  assert.deepEqual(after.lobby.opponent, publicLobby);
   assert.equal(after.you.name, a.initial.you.name);
 });
 
@@ -94,6 +96,7 @@ test('easy AI plays its selected deck and omitting both options restores default
   assert.equal(start.aiDifficulty, 'easy');
   assert.equal(start.lobby.opponent.deckName, aiDeck.name);
   assert.equal(start.lobby.you.deckName, solo.deckName);
+  assert.doesNotMatch(JSON.stringify(start.log), /練習用|甲虫の練習/);
   assert.deepEqual(start.you.hand.map(c=>c.card_id), cardIds.slice(0,4));
   assert.equal(start.opponent.handCount, 4);
   let s = await a.next();

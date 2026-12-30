@@ -5,14 +5,23 @@
   var turnTimer=null, turnDeadline=0;
   // Per-tab storage lets two people play in separate tabs of the same browser.
   const resumeKey='mushi-jinja-match-v1';
-  let resumeToken=null, seatToken=null;
-  try{resumeToken=window.sessionStorage.getItem(resumeKey)}catch{}
+  const deckLabelsKey='mushi-jinja-match-labels-v1';
+  let resumeToken=null, seatToken=null, deckLabels={};
+  try{
+    resumeToken=window.sessionStorage.getItem(resumeKey);
+    if(resumeToken)deckLabels=JSON.parse(window.sessionStorage.getItem(deckLabelsKey))||{};
+  }catch{}
   function rememberMatch(token){
     if(resumeToken===token)return;
     resumeToken=token;
     try{
-      if(token)window.sessionStorage.setItem(resumeKey,token);
-      else window.sessionStorage.removeItem(resumeKey);
+      if(token){
+        window.sessionStorage.setItem(resumeKey,token);
+        window.sessionStorage.setItem(deckLabelsKey,JSON.stringify(deckLabels));
+      }else{
+        window.sessionStorage.removeItem(resumeKey);
+        window.sessionStorage.removeItem(deckLabelsKey);
+      }
     }catch{
       if(token)toast('このタブでは再読み込み後に対戦を復元できません');
     }
@@ -366,10 +375,12 @@
     audio?.unlock();
     saved.selectDeck(currentDeck.id);
     rememberPlayerName(true);
-    const message={mode,cardIds:currentDeck.cardIds,deckName:currentDeck.name,name:playerName,
+    // Keep local labels out of the ready message, even when the opponent hosts the server.
+    deckLabels={you:currentDeck.name,ai:custom?.name};
+    const message={mode,cardIds:currentDeck.cardIds,name:playerName,
       turnMinutes:Number($('#turnMinutes').value)};
     if(mode==='ai')message.aiDifficulty=$('#aiDifficulty').value;
-    if(custom)message.aiDeck={name:custom.name,cardIds:custom.cardIds};
+    if(custom)message.aiDeck={cardIds:custom.cardIds};
     send('ready',message);
   }
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
@@ -897,7 +908,7 @@
     const phase=(s.phase||current.phase)==='main'?'メインフェーズ':'セットフェーズ';
     setText('#roomId',s.roomId);
     setText('#opponentName',op.name);
-    setText('#opponentProfile',s.aiSeat!=null?s.lobby.opponent.deckName:'対戦相手');
+    setText('#opponentProfile',s.aiSeat!=null?(deckLabels.ai||s.lobby.opponent.deckName):'対戦相手');
     $('#aiLevelLabel').hidden=s.aiSeat==null;
     if(s.aiSeat!=null)setText('#aiLevelLabel','強さ　'+LobbyStorage.aiDifficulties[s.aiDifficulty??'normal']);
     setText('#opponentRole',first?'後攻':'先攻');
@@ -914,7 +925,7 @@
     setText('#opponentHandCount',op.handCount+'枚');
     setText('#opponentFeedCount',op.feed.length+'枚');
     setText('#energyText',me.feed.length+'枚 ・ '+me.energy+' コスト');
-    setText('#activeDeckName',s.lobby.you.deckName);
+    setText('#activeDeckName',deckLabels.you||s.lobby.you.deckName);
     setText('#activeDeckMeta','山札 '+me.deckCount+'枚 ・ エサ '+me.feed.length+'枚');
     setText('#handCount',me.hand.length+'枚');
     drawSide(me,false);drawSide(op,true);

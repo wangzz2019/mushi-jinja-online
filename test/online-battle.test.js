@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const WebSocket = require('ws');
+const {textFile} = require('../battle-log');
 const catalog = require('../mushi_cards/cards.json');
 const id = name => catalog.find(c => c.name === name).card_id;
 function deck(...names) {
@@ -71,6 +72,48 @@ async function connectPlayers(t) {
   };
   return {a,b,play,use};
 }
+
+test('human deck names stay private in both WebSocket views and exported logs', {timeout:15000}, async t=>{
+  const {a,b,play}=await connectPlayers(t);
+  const cardIds=deck();
+  const alice={name:'あお',deckName:'秘密の青',cardIds};
+  const bob={name:'あか',deckName:'秘密の赤',cardIds};
+  function check(s,own,other) {
+    assert.equal(s.lobby.you.deckName,own);
+    assert.ok(!JSON.stringify(s).includes(other),'opponent deck name leaked in the snapshot');
+    assert.equal(s.lobby.opponent.deckName,undefined);
+    assert.doesNotMatch(JSON.stringify(s.log),/秘密の/);
+    if(s.status!=='waiting'){
+      const {text}=textFile(s);
+      assert.doesNotMatch(text,/秘密の/);
+      assert.match(text,/先攻　あか\r\n後攻　あお/);
+      assert.match(text,/対戦開始/);
+    }
+  }
+  await play(a,'setDeck',{deckName:'秘密の予備',cardIds});
+  check(b.state,'','秘密の予備');
+  check(a.state,'秘密の予備',bob.deckName);
+  await play(a,'ready',alice);
+  check(a.state,alice.deckName,bob.deckName);
+  check(b.state,'',alice.deckName);
+  assert.equal(b.state.lobby.opponent.ready,true);
+  assert.equal(b.state.lobby.opponent.cardCount,20);
+
+  // Inspect the initial snapshot separately from the subsequent broadcast.
+  b.send('ready',bob);
+  for(const type of ['match_started','state']){
+    const [left,right]=await Promise.all([a.next(type),b.next(type)]);
+    check(left.state,alice.deckName,bob.deckName);
+    check(right.state,bob.deckName,alice.deckName);
+  }
+  await play(b,'startMain');
+  check(a.state,alice.deckName,bob.deckName);
+  check(b.state,bob.deckName,alice.deckName);
+  await play(a,'surrender');
+  assert.equal(a.state.status,'finished');
+  check(a.state,alice.deckName,bob.deckName);
+  check(b.state,bob.deckName,alice.deckName);
+});
 
 test('two clients play a spell, equip, use skill 2, respond and end a turn', {timeout:15000}, async t=>{
   const {a,b,play,use}=await connectPlayers(t);
