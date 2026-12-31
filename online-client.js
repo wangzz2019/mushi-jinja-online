@@ -45,7 +45,7 @@
   let pendingMinutes=null;
   // The editor has its own draft. Lobby messages may arrive while it is open.
   let editingDeck=null,deckIds=[];
-  let deckImporter=null,deckTransfer=null;
+  let deckImporter=null,deckTransfer=null,deckGallery=null;
 
   function send(action,extra){if(!ws||ws.readyState!==1){toast('サーバーに接続されていません');return}var x=extra||{};x.action=action;ws.send(JSON.stringify(x))}
   function image(c){return 'mushi_cards/images/'+c.card_id+'.png'}
@@ -113,6 +113,11 @@
     };
     $('#newDeckBtn').onclick=()=>openBuilder(null);
     $('#editDeckBtn').onclick=()=>openBuilder(currentDeck);
+    $('#viewDeckBtn').onclick=()=>{
+      if(!currentDeck?.cardIds.length || !catalog.length)return;
+      if(!deckGallery)deckGallery=DeckGallery.create($('#deckGalleryDialog'),{face,detail:details,category});
+      deckGallery.open(currentDeck,catalog);
+    };
     $('#exportDeckBtn').onclick=()=>openDeckTransfer('export');
     $('#importDeckFileBtn').onclick=()=>openDeckTransfer('import');
     $('#deleteDeckBtn').onclick=()=>{
@@ -170,6 +175,8 @@
     if(currentDeck)list.value=currentDeck.id;
     setText('#deckCount','（'+decks.length+'）');
     list.disabled=prepared || !decks.length;
+    // The player may inspect the submitted deck while waiting for an opponent.
+    $('#viewDeckBtn').disabled=!currentDeck?.cardIds.length || !catalog.length;
     $('#editDeckBtn').disabled=$('#deleteDeckBtn').disabled=prepared || !currentDeck;
     $('#exportDeckBtn').disabled=prepared || !decks.length;
     $('#importDeckFileBtn').disabled=prepared || !catalog.length;
@@ -417,6 +424,8 @@
   // The lobby overlay is created on demand and its base CSS is visible. Remove it
   // completely when the match starts so a stale modal cannot cover the board.
   function closeLobby(){
+    deckGallery?.close();
+    deckGallery=null;
     deckTransfer?.close();
     deckTransfer=null;
     deckImporter?.close();
