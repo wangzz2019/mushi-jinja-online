@@ -316,7 +316,26 @@ function playMove(seat,msg){
 }
 function finishByTerritory(){clearTurnTimer();room.status='finished';const a=room.players[0].territory.length,b=room.players[1].territory.length;room.winner=a===b?null:(a>b?0:1);log(room.winner===null?'引き分け':`${room.players[room.winner].name} の勝利`);broadcast()}
 
-const server=http.createServer((req,res)=>{let reqPath=decodeURIComponent(req.url.split('?')[0]);if(reqPath==='/')reqPath='/online.html';const file=path.normalize(path.join(ROOT,reqPath));if(!file.startsWith(ROOT)){res.writeHead(403);return res.end('Forbidden')}fs.readFile(file,(err,data)=>{if(err){res.writeHead(404);return res.end('Not found')}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(data)})});
+// Serve only what the browser needs. Add new client files here.
+const PUBLIC_FILES=new Set([
+  'online.html','index.html',
+  'styles.css','battle.css','deck-import.css','deck-gallery.css',
+  'deck-search.js','deck-import.js','deck-import-ui.js','lobby-storage.js','deck-transfer.js',
+  'deck-gallery.js','battle-audio.js','battle-log.js','online-client.js',
+  'mushi_cards/cards.json','mushi_cards/deck-index.json'
+]);
+const PUBLIC_ASSET=/^(?:audio\/[a-z-]+\.mp3|mushi_cards\/images\/[A-F0-9]{32}\.png)$/;
+const server=http.createServer((req,res)=>{
+  let name;
+  try { name=decodeURIComponent(req.url.split('?')[0]).slice(1)||'online.html'; }
+  catch { res.writeHead(400); return res.end('Bad request'); }
+  if(!PUBLIC_FILES.has(name) && !PUBLIC_ASSET.test(name)){ res.writeHead(404); return res.end('Not found'); }
+  fs.readFile(path.join(ROOT,name),(err,data)=>{
+    if(err){ res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200,{'Content-Type':MIME[path.extname(name)]||'application/octet-stream','Cache-Control':'no-store'});
+    res.end(data);
+  });
+});
 const wss=new WebSocketServer({server});
 function clearPause(){
   if(pause)clearTimeout(pause.timer);
